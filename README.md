@@ -42,7 +42,7 @@ Rollup·esbuild·webpack·Rspack 은 `@patty/unplugin/{rollup,esbuild,webpack,rs
 
 ## 상태
 
-M2(oxc 프런트엔드, 번들러 연결, 식 자리 삼항 출력)까지 됐습니다. 아직 npm 에 올리지 않았습니다.
+M3 까지 됐습니다. ts-pattern 자체 테스트 스위트를 patty 로 컴파일해 446/446 통과합니다(두 프런트엔드). 아직 npm 에 올리지 않았습니다.
 
 | 패키지 | 내용 |
 |---|---|
@@ -51,10 +51,12 @@ M2(oxc 프런트엔드, 번들러 연결, 식 자리 삼항 출력)까지 됐습
 | `@patty/oxc` | oxc-parser 프런트엔드(기본). 원본 텍스트에 편집을 이어 붙이고 소스맵을 냄 |
 | `@patty/babel` | Babel 플러그인 |
 | `@patty/unplugin` | Vite·Rollup·Rolldown·esbuild·webpack·Rspack 연결 |
+| `@patty/runtime` | 빌드 때 모양을 모르는 패턴 조각만 맞추는 런타임 도우미(ts-pattern matchPattern 이식, MIT) |
+| `@patty/conformance` | ts-pattern 테스트 스위트를 patty 로 돌려 비교 |
 | `@patty/testkit` | ts-pattern 과의 차등 종단 시험·퍼징(두 프런트엔드) |
 | `bench` | 출력 전략별·컴파일러 출력 벤치마크, 빌드 속도 |
 
-풀 수 없는 match 는 빌드 에러(`PATTY001`~`006`)입니다. 바로 앞에 `// patty-ignore` 를 단 match 는 ts-pattern 런타임 그대로 둡니다.
+풀 수 없는 match 는 빌드 에러(`PATTY001`~`006`)입니다. 모양을 모르는 동적 패턴(사용자 matcher 등)은 그 조각만 `@patty/runtime` 으로 맞춥니다. 바로 앞에 `// patty-ignore` 를 단 match 는 ts-pattern 런타임 그대로 둡니다.
 
 ## 개발
 
@@ -62,6 +64,7 @@ M2(oxc 프런트엔드, 번들러 연결, 식 자리 삼항 출력)까지 됐습
 pnpm install
 pnpm test        # 단위·차등 테스트(퍼징 300회)
 pnpm fuzz        # 퍼징 5000회
+pnpm conformance # ts-pattern 테스트 스위트 비교(저장소를 받음)
 pnpm typecheck
 pnpm bench                                # Node (결과는 bench/results/)
 pnpm --filter @patty/bench bench:bun      # Bun

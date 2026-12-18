@@ -1,11 +1,11 @@
-# patty 설계 (초안 v0)
+# patty 설계
 
 ts-pattern 으로 쓴 `match(...)` 식을 빌드 때 일반 JS 분기 코드로 바꾸는 컴파일러입니다.
 목표는 두 가지입니다. 결과는 ts-pattern 과 같아야 하고, 호출 비용은 손으로 쓴 `switch` 에 가까워야 합니다.
 
 - 대상: ts-pattern 5.9.2 (`match`, `P`, `isMatching`, `NonExhaustiveError`)
-- 상태: 벤치마크·설계 단계. 컴파일러 코드는 아직 없습니다.
-- 결정 기록: 7절(2026-12-18 에 Q1·Q2·Q3·Q6 결정).
+- 상태: M3 까지 구현(코어, Babel·oxc 프런트엔드, 번들러 연결, 런타임 도우미). 남은 것은 6절 M4.
+- 결정 기록: 7절(Q1~Q8).
 
 ---
 
@@ -160,6 +160,13 @@ ts-pattern 5.9.2 로 직접 실행해 확인했습니다(`node bench/src/quirks.
 | 선택 없음 → 핸들러 첫 인자는 입력, 익명 `P.select()` → 그 값, 이름 있는 선택 → 객체 | |
 | `with(p, guard, h)` 의 가드는 입력을 받음 | 선택 값이 아님 |
 | `P.array` 선택은 원소별로 모여 배열, 빈 배열이면 `[]` | |
+| 객체 패턴 키는 `Reflect.ownKeys` 순서: 정수 키(오름차순) → 문자열 키 → 심볼 키 | `{b, 0}` 은 `0` 을 먼저 맞춤 → 선택 순서도 그렇게 |
+| `P.set`·`P.map`·`P.record` 는 실제로 쓴 선택 키만 만듦(빈 컬렉션이면 키 없음) | 그런 패턴이 있으면 선택을 순서를 지키는 객체에 씀 |
+| 가변 튜플은 앞 → 뒤 → 가운데 순서로 맞춤(getSelectionKeys 는 소스 순서) | 두 순서가 갈리면 선택 객체를 실행 순서대로 만듦 |
+| `P.map` 은 키가 틀려도 값을 맞춰 봄, `P.record` 는 숫자처럼 보이는 키를 숫자로도 맞춤 | 그 평가 순서 그대로 |
+| `[P.matcher]` 를 가진 값(정적 메서드로 구현한 클래스 포함)은 객체·함수보다 먼저 matcher 로 봄 | 런타임 조각으로 맞춤 |
+| 객체 키가 없어도 그 자리 패턴이 `P.optional` 이면 통과 | 런타임 조각은 `isOptional` 로 실행 때 판단 |
+| `P.select(key, x)` 에서 `x` 가 undefined 면 하위 패턴 없음 | 런타임 값이면 `x === undefined ||` 로 감쌈 |
 | 사슬은 차례로 실행됨: 갈래 i 의 인자 평가 → 맞으면 **그 자리에서** 핸들러 호출 → 뒤 갈래·종결 메서드의 인자도 평가 | 기록 순서 `h1, p2, o` → 부작용 있는 인자는 갈래 자리에서 임시 변수에 담고, 맞은 뒤에는 남은 인자를 핸들러 다음에 평가 |
 
 ### 3-2. 일부러 바꾸는 것 (가정)
@@ -185,20 +192,22 @@ ts-pattern 은 `P.union` 이나 여러 패턴 `with` 에서 **실패한 대안�
 
 기본은 엄격 모드입니다. 아래는 지금 설계로 **풀 수 있는 것**과 **에러로 남는 것**입니다.
 
-풀 수 있음:
+풀 수 있음(M3 기준):
 
-- 패턴 인자가 리터럴·객체·튜플·`P.*` 조합인 경우 전부.
-- 같은 모듈의 `const` 에 묶인 패턴(`const userP = { name: P.string }`) → 정의를 펼침. 다른 모듈의 `export const` 패턴도 프런트엔드가 해석할 수 있으면 펼침.
-- 동적 값이지만 원시값이 확실한 경우(`Status.Active` 같은 TS `enum`·`as const` 객체 멤버, 문자열 템플릿) → `Object.is($, expr)`.
+- 패턴 인자가 리터럴·객체(심볼 계산 키 포함)·튜플(가변 길이 포함)·`P.*`(`P.set`·`P.map`·`P.record` 포함) 조합인 경우 전부. `P` 의 별칭 `Pattern` 도.
+- 같은 모듈의 `const` 에 묶인 패턴 → 정의를 펼침. 안에 함수가 있으면, 함수 밖 변수가 쓰는 자리에서도 같은 바인딩이고 나머지 조각이 다시 대입되지 않는 변수일 때만 펼침(정의 자리는 건드리지 않고 복사).
+- 동적 값이지만 원시값이 확실한 경우(TS `enum`·`as const` 멤버 등) → `Object.is($, expr)`.
+- 모양을 모르는 동적 값(사용자 `[P.matcher]`, 패턴을 돌려주는 함수, 객체·any 타입) → 그 조각만 `@patty/runtime` (Q8).
 - `P.when(fn)`·`P.instanceOf(C)`·가드의 함수·생성자 식 → 원본 조각을 그대로 호출.
-- 사슬이 한 식 안에 있는 경우(`match(x).with(...)...exhaustive()`).
+- 사슬이 한 식 안에 있는 경우, 그리고 종결 메서드 없이 값을 버리는 문장으로 끝난 사슬.
+- `isMatching(p)`·`isMatching(p, v)`.
 
 에러(진단 코드는 가칭):
 
 | 코드 | 경우 | 메시지 방향 |
 |---|---|---|
-| `PATTY001` | 사슬이 끊김(`const m = match(x); m.with(...)`) | 한 식으로 이어 쓰라고 안내 |
-| `PATTY002` | 타입 검사기로도 원시값인지·어떤 패턴인지 알 수 없는 동적 패턴(`any`·`unknown`·넓은 유니온 타입의 인자) | 타입을 좁히거나 `as const` 로 고치라고 안내 |
+| `PATTY001` | 사슬이 끊김(`const m = match(x); m.with(...)`), 또는 종결 메서드 없이 끝난 사슬의 값을 씀(값이 ts-pattern 의 사슬 객체) | 한 식으로 이어 쓰거나 종결 메서드를 붙이라고 안내 |
+| `PATTY002` | 빌드 때 정할 수 없는 구조: `P.select(x)` 의 `x` 가 키인지 패턴인지 모름(문자열일 수 있는 타입), 심볼이 아닌 계산 키 | 리터럴로 쓰라고 안내 |
 | `PATTY003` | 스프레드 인자(`.with(...pats, h)`) | |
 | `PATTY004` | `P` 를 다른 이름에 담아 씀(`const { string } = P`) | 인식할 수 있게 넓힐지 검토 |
 | `PATTY005` | 지원 안 하는 ts-pattern API(`.returnType()` 외 새 API 등) | |
@@ -224,8 +233,9 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 
 1. **차등 테스트(@patty/testkit)**: 시나리오마다 무작위 입력(fast-check)을 만들어 ts-pattern 결과와 컴파일 결과를 비교합니다. 핸들러 호출 횟수·인자, 던진 오류 종류까지 비교합니다. 가정 A1~A3 를 깨는 입력(부작용 있는 getter, Proxy)은 만들지 않습니다.
 2. **패턴 생성기**: 패턴 자체도 무작위로 만들어(깊이 제한) 코어를 퍼징합니다.
-3. **실사용 코퍼스**: ts-pattern 을 쓰는 공개 저장소 몇 개를 빌드해 에러율(엄격 모드에서 몇 % 가 막히는지)을 잽니다. 이 숫자가 4절의 우선순위를 정합니다.
-4. **벤치 회귀**: `bench/` 시나리오를 컴파일러 출력으로 바꿔, 손으로 쓴 `tree` 대비 ±10% 를 넘으면 실패.
+3. **ts-pattern 테스트 스위트(M3)**: `pnpm conformance` 가 ts-pattern 5.9.2 의 테스트를 받아 patty 없이 한 번, patty(oxc·Babel)로 한 번 돌려 테스트별로 비교합니다. 엄격 모드에서 풀 수 없는 곳은 문장 앞에 `// patty-ignore` 를 자동으로 붙여 나머지로 잽니다. 결과: 두 프런트엔드 모두 446/446, 자동 주석 4곳(값을 쓰는 종결 없는 사슬 3곳, 일부러 틀린 코드 1곳 — 모두 타입 시험 코드).
+4. **실사용 코퍼스**: ts-pattern 을 쓰는 공개 저장소 몇 개를 빌드해 에러율(엄격 모드에서 몇 % 가 막히는지)을 잽니다(M4).
+5. **벤치 회귀**: `bench/` 시나리오를 컴파일러 출력으로 바꿔, 손으로 쓴 `tree` 대비 ±10% 를 넘으면 실패.
 
 ---
 
@@ -236,7 +246,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | M0 (지금) | 벤치·설계 | 이 문서 + `bench/` |
 | M1 (끝남) | 코어: 정규화·의미 IR·`stmt` 출력, Babel 프런트엔드, `@patty/types`(타입 사실 제공자), 핵심 패턴(리터럴, 객체·튜플, P._/string/number/boolean/bigint/symbol/nullish/nonNullable, 문자열·숫자·bigint 가드 사슬, union/intersection/not/when/optional/shape/instanceOf/select, `P.array`), `patty-ignore` | 차등 테스트·퍼징 통과, `bench` 의 `stmt` 이상 |
 | M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@patty/unplugin`(Vite·Rollup·esbuild·webpack·Rspack), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
-| M3 | 나머지 P API(set·map·record, 가변 튜플 `...P.array()`), `isMatching` | ts-pattern 테스트 스위트를 컴파일 후 통과 |
+| M3 (끝남) | `P.set`·`P.map`·`P.record`, 가변 튜플, `isMatching`, `Pattern` 별칭, 종결 없는 문장 사슬, 심볼 키, 함수가 든 const 패턴, 런타임 값 패턴(`@patty/runtime`) | ts-pattern 테스트 스위트 446/446(두 프런트엔드) |
 | M4 | 실사용 코퍼스, SWC 프런트엔드 | 코퍼스 에러율 목표 달성 |
 
 ---
@@ -253,6 +263,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | Q6 | 탈출구 | `// patty-ignore` 주석(match 하나 단위). 빌드 끝에 개수·위치 출력, 빌드는 성공 |
 | Q4 | 기본 프런트엔드 | unplugin 기본은 oxc, 옵션으로 Babel |
 | Q7 | 타입으로 객체 검사 생략 | 하지 않음. 타입이 틀린 코드(`as` 캐스트 등)에서도 결과가 ts-pattern 과 같아야 함 |
+| Q8 | 런타임 값 패턴(사용자 matcher, 패턴을 돌려주는 함수, 객체·any 타입 변수) | 그 조각만 `@patty/runtime`(ts-pattern 의 matchPattern 이식)으로 맞추고 나머지는 컴파일. 빌드 끝 요약에 개수·위치 |
 
 ### 열린 질문
 
