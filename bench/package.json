@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "node scripts/compile.ts && node --expose-gc --allow-natives-syntax src/run.ts",
-    "bench:bun": "node scripts/compile.ts && bun src/run.ts",
+    "bench": "node scripts/compile.ts && node scripts/bench-all.ts node",
+    "bench:bun": "node scripts/compile.ts && node scripts/bench-all.ts bun",
     "verify": "node scripts/compile.ts && node src/verify.ts",
     "quirks": "node src/quirks.ts",
-    "compile": "node scripts/compile.ts"
+    "compile": "node scripts/compile.ts",
+    "bench:all": "node scripts/compile.ts && node scripts/bench-all.ts node bun"
   },
   "dependencies": {
     "mitata": "1.0.34",

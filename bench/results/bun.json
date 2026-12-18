@@ -1,186 +1,307 @@
 {
   "runtime": "bun 1.4.0",
   "cpu": "Apple M4 Pro",
+  "method": "변형마다 별도 프로세스, 3회 중앙값",
   "rows": [
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "tsp",
-      "avgNsPerCall": 173.11969245480108,
-      "p75": 171.18359375
+      "avgNsPerCall": 177.87349645648052,
+      "samples": [
+        176.33454118251552,
+        177.87349645648052,
+        179.86020528415085
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "patty",
-      "avgNsPerCall": 2.9845709980658763,
-      "p75": 3.070106029510498
+      "avgNsPerCall": 1.9011504678165212,
+      "samples": [
+        1.9011451833388384,
+        1.9011504678165212,
+        1.9175169127328056
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "iife-call",
-      "avgNsPerCall": 8.282332420349121,
-      "p75": 8.395711421966553
+      "avgNsPerCall": 5.921622077624003,
+      "samples": [
+        5.828234367370605,
+        5.921622077624003,
+        6.255084975049189
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "iife-inline",
-      "avgNsPerCall": 7.381453865452817,
-      "p75": 7.436116695404053
+      "avgNsPerCall": 3.9276702281756277,
+      "samples": [
+        3.8263251423835754,
+        3.9276702281756277,
+        4.339251606804984
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "ternary",
-      "avgNsPerCall": 4.377507039478847,
-      "p75": 4.452655792236328
+      "avgNsPerCall": 1.8415583101185886,
+      "samples": [
+        1.8225930460383384,
+        1.8415583101185886,
+        1.8609487589667826
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "stmt",
-      "avgNsPerCall": 4.7012157663702965,
-      "p75": 4.7302939891815186
+      "avgNsPerCall": 1.798665738105774,
+      "samples": [
+        1.7761147022247314,
+        1.798665738105774,
+        1.805616519186232
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "tree",
-      "avgNsPerCall": 3.841442883014679,
-      "p75": 3.9574105739593506
+      "avgNsPerCall": 1.9207412231536138,
+      "samples": [
+        1.8574203924201,
+        1.9207412231536138,
+        1.9240855886822654
+      ]
     },
     {
-      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
+      "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive()",
       "name": "hand",
-      "avgNsPerCall": 3.5412780967625705,
-      "p75": 3.5013158321380615
+      "avgNsPerCall": 1.8633704541743488,
+      "samples": [
+        1.8491909421723465,
+        1.8633704541743488,
+        1.8734777140062908
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "tsp",
-      "avgNsPerCall": 790.6485041865596,
-      "p75": 782.267578125
+      "avgNsPerCall": 918.147584000254,
+      "samples": [
+        890.0445175170898,
+        918.147584000254,
+        1112.4049020453099
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "patty",
-      "avgNsPerCall": 4.221455447814044,
-      "p75": 4.264384508132935
+      "avgNsPerCall": 2.637181369881881,
+      "samples": [
+        2.634225293000539,
+        2.637181369881881,
+        2.6699281295140582
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "iife-call",
-      "avgNsPerCall": 12.244773936271667,
-      "p75": 12.270281791687012
+      "avgNsPerCall": 10.914377848307291,
+      "samples": [
+        10.583549737930298,
+        10.914377848307291,
+        11.018264611562094
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "iife-inline",
-      "avgNsPerCall": 11.063295125961304,
-      "p75": 11.102924823760986
+      "avgNsPerCall": 9.38288230555398,
+      "samples": [
+        9.232275994618734,
+        9.38288230555398,
+        9.47696682385036
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "ternary",
-      "avgNsPerCall": 5.674224691390991,
-      "p75": 5.697111129760742
+      "avgNsPerCall": 4.266682863235474,
+      "samples": [
+        4.106233738564156,
+        4.266682863235474,
+        4.356125800024018
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "stmt",
-      "avgNsPerCall": 5.872448291778564,
-      "p75": 5.9424638748168945
+      "avgNsPerCall": 4.170800105945484,
+      "samples": [
+        4.122389323002583,
+        4.170800105945484,
+        4.472169805975521
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "tree",
-      "avgNsPerCall": 4.941110933980634,
-      "p75": 4.971871614456177
+      "avgNsPerCall": 2.69678622585232,
+      "samples": [
+        2.5960185840481618,
+        2.69678622585232,
+        2.741883260058751
+      ]
     },
     {
-      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
+      "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise()",
       "name": "hand",
-      "avgNsPerCall": 3.9415265291165085,
-      "p75": 3.9710302352905273
+      "avgNsPerCall": 2.4467650120074933,
+      "samples": [
+        2.406083887273615,
+        2.4467650120074933,
+        2.630337187501251
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "tsp",
-      "avgNsPerCall": 697.4362885050331,
-      "p75": 688.9248046875
+      "avgNsPerCall": 760.153884089961,
+      "samples": [
+        752.1397795052943,
+        760.153884089961,
+        768.8001955326945
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "patty",
-      "avgNsPerCall": 6.487495519898155,
-      "p75": 6.562809228897095
+      "avgNsPerCall": 5.392289453082615,
+      "samples": [
+        5.060452198982238,
+        5.392289453082615,
+        6.058096041282018
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "iife-call",
-      "avgNsPerCall": 16.427980699892032,
-      "p75": 15.951171875
+      "avgNsPerCall": 15.23861539363861,
+      "samples": [
+        14.900871415932974,
+        15.23861539363861,
+        15.373542110125223
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "iife-inline",
-      "avgNsPerCall": 13.311361842685276,
-      "p75": 13.354311466217041
+      "avgNsPerCall": 11.220920259302313,
+      "samples": [
+        11.147210988131436,
+        11.220920259302313,
+        11.273334416476162
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "stmt",
-      "avgNsPerCall": 8.206289754194373,
-      "p75": 8.447786092758179
+      "avgNsPerCall": 6.984592938423157,
+      "samples": [
+        6.850577558789935,
+        6.984592938423157,
+        7.169518640870792
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "tree",
-      "avgNsPerCall": 6.326294836790665,
-      "p75": 6.368458271026611
+      "avgNsPerCall": 5.101564298391733,
+      "samples": [
+        4.991526031494141,
+        5.101564298391733,
+        5.831790614291004
+      ]
     },
     {
-      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._",
       "name": "hand",
-      "avgNsPerCall": 5.738275949771587,
-      "p75": 5.806525468826294
+      "avgNsPerCall": 4.678141035139561,
+      "samples": [
+        4.548053553610137,
+        4.678141035139561,
+        5.928728302319844
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "tsp",
-      "avgNsPerCall": 1435.9681537828947,
-      "p75": 1426.47265625
+      "avgNsPerCall": 1490.4803017064144,
+      "samples": [
+        1469.8743328226024,
+        1490.4803017064144,
+        1507.1690535788525
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "patty",
-      "avgNsPerCall": 7.490280904267964,
-      "p75": 7.597645044326782
+      "avgNsPerCall": 6.321197426837424,
+      "samples": [
+        6.2846908776656445,
+        6.321197426837424,
+        6.448846459388733
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "iife-call",
-      "avgNsPerCall": 13.251827849282158,
-      "p75": 13.404081106185913
+      "avgNsPerCall": 11.539337814470711,
+      "samples": [
+        11.292480208657004,
+        11.539337814470711,
+        11.770595975165556
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "iife-inline",
-      "avgNsPerCall": 11.553306449543346,
-      "p75": 11.564880609512329
+      "avgNsPerCall": 9.652161172458104,
+      "samples": [
+        9.609701343945094,
+        9.652161172458104,
+        10.292069907532397
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "stmt",
-      "avgNsPerCall": 7.413183400505467,
-      "p75": 7.463932037353516
+      "avgNsPerCall": 6.417695584504501,
+      "samples": [
+        6.1774104833602905,
+        6.417695584504501,
+        7.138311898708343
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "tree",
-      "avgNsPerCall": 7.203744351863861,
-      "p75": 7.264435291290283
+      "avgNsPerCall": 6.252647285876066,
+      "samples": [
+        6.120300124088923,
+        6.252647285876066,
+        6.314810213835343
+      ]
     },
     {
-      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
+      "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not",
       "name": "hand",
-      "avgNsPerCall": 8.328732869204353,
-      "p75": 8.410463571548462
+      "avgNsPerCall": 5.265646014894758,
+      "samples": [
+        5.200834446939929,
+        5.265646014894758,
+        6.766904910405477
+      ]
     }
   ]
 }

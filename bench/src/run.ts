@@ -12,6 +12,8 @@ const N = 1024;
 const compiled = await loadCompiled();
 const scenarios: Scenario[] = [literal, reducer, fsm, guards].map((sc) => withPatty(sc, compiled));
 const only = process.argv[2];
+// 변형 하나만 잴 때(scripts/bench-all.ts 가 변형마다 별도 프로세스로 부름): 결과 한 줄만 냅니다.
+const onlyVariant = process.argv[3];
 
 verify(scenarios, N);
 
@@ -22,6 +24,7 @@ for (const sc of scenarios) {
   group(`${sc.name} — ${sc.description} (호출 ${N}회)`, () => {
     summary(() => {
       for (const [name, f] of Object.entries(sc.variants)) {
+        if (onlyVariant && name !== onlyVariant) continue;
         const b = bench(name, () => {
           for (let i = 0; i < N; i++) sink[i] = f(inputs[i]);
         });
@@ -31,7 +34,12 @@ for (const sc of scenarios) {
   });
 }
 
-const res: any = await run();
+const res: any = await run(onlyVariant ? { format: 'quiet' as any } : {});
+if (onlyVariant) {
+  const r = res.benchmarks[0].runs[0];
+  console.log(`RESULT ${r.stats.avg / N}`);
+  process.exit(0);
+}
 const runtime = res.context.runtime + ' ' + res.context.version;
 const rows = res.benchmarks.flatMap((b: any) =>
   b.runs.map((r: any) => ({ group: res.layout[b.group]?.name, name: r.name, avgNsPerCall: r.stats.avg / N, p75: r.stats.p75 / N })),

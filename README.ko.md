@@ -3,7 +3,7 @@
 [English](README.md) · 한국어
 
 [ts-pattern](https://github.com/gvergnaud/ts-pattern) 의 `match(...)` 식을 빌드 때 일반 분기 코드로 바꿔, ts-pattern 과 같은 결과를 손으로 쓴 `switch` 수준의 속도로 내는 컴파일러입니다.
-벤치마크에서 ts-pattern 대비 58~338배 빠르고, 손으로 쓴 결정 트리와 ±6% 안입니다(자세히는 [docs/design.md](docs/design.md) 1절).
+벤치마크에서 ts-pattern 대비 94~558배 빠르고, V8·JavaScriptCore 모두 손으로 쓴 결정 트리와 ±6% 안입니다(자세히는 [docs/design.md](docs/design.md) 1절).
 
 ```ts
 // 입력
@@ -121,8 +121,9 @@ pnpm test        # SWC 플러그인을 빌드한 뒤 단위·차등 테스트(�
 pnpm fuzz        # 퍼징 5000회
 pnpm conformance # ts-pattern 테스트 스위트 비교(고정한 커밋을 받아 해시를 확인한 뒤 실행)
 pnpm typecheck
-pnpm bench                                # Node (결과는 bench/results/)
+pnpm bench                                # Node: 변형마다 별도 프로세스, 3회 중앙값(결과는 bench/results/)
 pnpm --filter @patty/bench bench:bun      # Bun
+pnpm --filter @patty/bench bench:all      # Node·Bun(약 15분)
 pnpm --filter @patty/bench quirks         # 지켜야 할 ts-pattern 의미론 확인
 node bench/scripts/build-speed.ts         # 프런트엔드별 빌드 속도
 ```
