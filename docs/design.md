@@ -1,10 +1,10 @@
 # patty 설계
 
-ts-pattern 으로 쓴 `match(...)` 식을 빌드 때 일반 JS 분기 코드로 바꾸는 컴파일러입니다.
+[ts-pattern](https://github.com/gvergnaud/ts-pattern) 으로 쓴 `match(...)` 식을 빌드 때 일반 JS 분기 코드로 바꾸는 컴파일러입니다.
 목표는 두 가지입니다. 결과는 ts-pattern 과 같아야 하고, 호출 비용은 손으로 쓴 `switch` 에 가까워야 합니다.
 
 - 대상: ts-pattern 5.9.2 (`match`, `P`, `isMatching`, `NonExhaustiveError`)
-- 상태: M3 까지 구현(코어, Babel·oxc 프런트엔드, 번들러 연결, 런타임 도우미). 남은 것은 6절 M4.
+- 상태: M3 까지 구현(코어, [Babel](https://github.com/babel/babel)·[oxc](https://github.com/oxc-project/oxc) 프런트엔드, 번들러 연결, 런타임 도우미). 남은 것은 6절 M4.
 - 결정 기록: 7절(Q1~Q8).
 
 ---
@@ -31,8 +31,8 @@ ts-pattern 으로 쓴 `match(...)` 식을 빌드 때 일반 JS 분기 코드로 
 
 | 시나리오 | 런타임 | tsp | patty | iife-call | iife-inline | ternary | stmt | tree | hand |
 |---|---|---|---|---|---|---|---|---|---|
-| literal: 문자열 8개 → 숫자 | Node 24.15 | 228 | **2.52 (90×)** | 8.96 (25×) | 5.21 (44×) | 2.41 (94×) | 2.51 (91×) | 2.43 (93×) | 6.81 |
-|  | Bun 1.4 | 173 | **2.98 (58×)** | 8.28 (21×) | 7.38 (23×) | 4.38 (40×) | 4.70 (37×) | 3.84 (45×) | 3.54 |
+| literal: 문자열 8개 → 숫자 | [Node](https://github.com/nodejs/node) 24.15 | 228 | **2.52 (90×)** | 8.96 (25×) | 5.21 (44×) | 2.41 (94×) | 2.51 (91×) | 2.43 (93×) | 6.81 |
+|  | [Bun](https://github.com/oven-sh/bun) 1.4 | 173 | **2.98 (58×)** | 8.28 (21×) | 7.38 (23×) | 4.38 (40×) | 4.70 (37×) | 3.84 (45×) | 3.54 |
 | reducer: 판별 유니온 7종 + select | Node 24.15 | 1535 | **4.55 (338×)** | 4.80 (320×) | 7.47 (205×) | 4.51 (340×) | 4.60 (334×) | 4.43 (347×) | 3.59 |
 |  | Bun 1.4 | 791 | **4.22 (187×)** | 12.24 (65×) | 11.06 (71×) | 5.67 (139×) | 5.87 (135×) | 4.94 (160×) | 3.94 |
 | fsm: `match([state, event])` | Node 24.15 | 1317 | **8.78 (150×)** | 8.56 (154×) | 7.68 (172×) | — | 11.92 (110×) | 8.31 (159×) | 6.38 |
@@ -64,7 +64,7 @@ Node 의 reducer·fsm 은 두 번 더 돌려 ±5% 안에서 같은 순서가 나
 | Babel 프런트엔드 | 1.55ms |
 | 참고: Babel 파싱·출력만(patty 없이) | 0.86ms |
 
-동적 패턴을 처음 만나면 TypeScript 언어 서비스를 띄웁니다. 첫 질문은 약 280ms, 그 뒤 파일이 바뀐 다음 다시 묻는 데는 약 10ms 입니다(bench 프로젝트 기준). 동적 패턴이 없는 빌드는 이 비용을 내지 않습니다.
+동적 패턴을 처음 만나면 [TypeScript](https://github.com/microsoft/TypeScript) 언어 서비스를 띄웁니다. 첫 질문은 약 280ms, 그 뒤 파일이 바뀐 다음 다시 묻는 데는 약 10ms 입니다(bench 프로젝트 기준). 동적 패턴이 없는 빌드는 이 비용을 내지 않습니다.
 
 ---
 
@@ -102,7 +102,7 @@ Node 의 reducer·fsm 은 두 번 더 돌려 ±5% 안에서 같은 순서가 나
   - 핸들러: 원본 조각 + 사실(화살표 함수인지, 매개변수 모양, 식 본문인지, `return` 위치, 순수한지).
 - `terminal`: `exhaustive(handler?)` / `otherwise(handler)` / `run()`.
 
-**타입 사실**은 `@patty/types` 가 줍니다. 프런트엔드가 원본 조각의 (파일, 위치)를 넘기면 TypeScript 타입 검사기로 답합니다. 파서와 상관없이 위치로만 묻기 때문에 Babel·oxc·SWC 가 같은 제공자를 씁니다.
+**타입 사실**은 `@patty/types` 가 줍니다. 프런트엔드가 원본 조각의 (파일, 위치)를 넘기면 TypeScript 타입 검사기로 답합니다. 파서와 상관없이 위치로만 묻기 때문에 Babel·oxc·[SWC](https://github.com/swc-project/swc) 가 같은 제공자를 씁니다.
 코어가 묻는 사실:
 
 - 동적 패턴 값(`expr`)이 원시값 리터럴 타입인지(→ `Object.is($, expr)` 로 풀 수 있음), 객체 패턴 타입인지(→ 정의를 따라가 펼침).
@@ -115,7 +115,7 @@ Node 의 reducer·fsm 은 두 번 더 돌려 ±5% 안에서 같은 순서가 나
 이렇게 나누는 이유:
 
 - Babel·oxc·SWC 모두 "원본 조각 + 새 코드" 로 이어 붙이면 되어, 프런트엔드는 인식과 출력만 맡습니다.
-- 소스맵은 원본 조각 단위로 보존됩니다(magic-string 류 사용).
+- 소스맵은 원본 조각 단위로 보존됩니다([magic-string](https://github.com/Rich-Harris/magic-string) 류 사용).
 - 최적화 결정은 한곳(코어)에만 있어, 차등 테스트를 코어 단위로 돌릴 수 있습니다.
 
 ### 2-2. 코어 파이프라인
@@ -231,7 +231,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 
 ## 5. 검증 전략
 
-1. **차등 테스트(@patty/testkit)**: 시나리오마다 무작위 입력(fast-check)을 만들어 ts-pattern 결과와 컴파일 결과를 비교합니다. 핸들러 호출 횟수·인자, 던진 오류 종류까지 비교합니다. 가정 A1~A3 를 깨는 입력(부작용 있는 getter, Proxy)은 만들지 않습니다.
+1. **차등 테스트(@patty/testkit)**: 시나리오마다 무작위 입력([fast-check](https://github.com/dubzzz/fast-check))을 만들어 ts-pattern 결과와 컴파일 결과를 비교합니다. 핸들러 호출 횟수·인자, 던진 오류 종류까지 비교합니다. 가정 A1~A3 를 깨는 입력(부작용 있는 getter, Proxy)은 만들지 않습니다.
 2. **패턴 생성기**: 패턴 자체도 무작위로 만들어(깊이 제한) 코어를 퍼징합니다.
 3. **ts-pattern 테스트 스위트(M3)**: `pnpm conformance` 가 ts-pattern 5.9.2 의 테스트를 받아 patty 없이 한 번, patty(oxc·Babel)로 한 번 돌려 테스트별로 비교합니다. 엄격 모드에서 풀 수 없는 곳은 문장 앞에 `// patty-ignore` 를 자동으로 붙여 나머지로 잽니다. 결과: 두 프런트엔드 모두 446/446, 자동 주석 4곳(값을 쓰는 종결 없는 사슬 3곳, 일부러 틀린 코드 1곳 — 모두 타입 시험 코드).
 4. **실사용 코퍼스**: ts-pattern 을 쓰는 공개 저장소 몇 개를 빌드해 에러율(엄격 모드에서 몇 % 가 막히는지)을 잽니다(M4).
@@ -245,7 +245,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 |---|---|---|
 | M0 (지금) | 벤치·설계 | 이 문서 + `bench/` |
 | M1 (끝남) | 코어: 정규화·의미 IR·`stmt` 출력, Babel 프런트엔드, `@patty/types`(타입 사실 제공자), 핵심 패턴(리터럴, 객체·튜플, P._/string/number/boolean/bigint/symbol/nullish/nonNullable, 문자열·숫자·bigint 가드 사슬, union/intersection/not/when/optional/shape/instanceOf/select, `P.array`), `patty-ignore` | 차등 테스트·퍼징 통과, `bench` 의 `stmt` 이상 |
-| M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@patty/unplugin`(Vite·Rollup·esbuild·webpack·Rspack), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
+| M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@patty/unplugin`([Vite](https://github.com/vitejs/vite)·[Rollup](https://github.com/rollup/rollup)·[esbuild](https://github.com/evanw/esbuild)·[webpack](https://github.com/webpack/webpack)·[Rspack](https://github.com/web-infra-dev/rspack)), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
 | M3 (끝남) | `P.set`·`P.map`·`P.record`, 가변 튜플, `isMatching`, `Pattern` 별칭, 종결 없는 문장 사슬, 심볼 키, 함수가 든 const 패턴, 런타임 값 패턴(`@patty/runtime`) | ts-pattern 테스트 스위트 446/446(두 프런트엔드) |
 | M4 | 실사용 코퍼스, SWC 프런트엔드 | 코퍼스 에러율 목표 달성 |
 
@@ -261,7 +261,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | Q2 | 선택 누출(3-3) | ts-pattern 과 똑같이 재현. 옵션은 두지 않음 |
 | Q3 | 타입 정보 | 항상 사용. M1 부터 `@patty/types` 로 코어에 타입 사실을 넘김 |
 | Q6 | 탈출구 | `// patty-ignore` 주석(match 하나 단위). 빌드 끝에 개수·위치 출력, 빌드는 성공 |
-| Q4 | 기본 프런트엔드 | unplugin 기본은 oxc, 옵션으로 Babel |
+| Q4 | 기본 프런트엔드 | [unplugin](https://github.com/unjs/unplugin) 기본은 oxc, 옵션으로 Babel |
 | Q7 | 타입으로 객체 검사 생략 | 하지 않음. 타입이 틀린 코드(`as` 캐스트 등)에서도 결과가 ts-pattern 과 같아야 함 |
 | Q8 | 런타임 값 패턴(사용자 matcher, 패턴을 돌려주는 함수, 객체·any 타입 변수) | 그 조각만 `@patty/runtime`(ts-pattern 의 matchPattern 이식)으로 맞추고 나머지는 컴파일. 빌드 끝 요약에 개수·위치 |
 
