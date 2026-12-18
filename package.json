@@ -1,0 +1,13 @@
+{
+  "name": "patty",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "bench": "pnpm --filter @patty/bench bench",
+    "typecheck": "tsc -p bench --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

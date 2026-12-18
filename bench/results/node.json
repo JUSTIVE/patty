@@ -1,0 +1,42 @@
+{
+  "runtime": "node 24.15.0",
+  "cpu": "Apple M4 Pro",
+  "rows": [
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "tsp",
+      "avgNsPerCall": 1333.1791430616481,
+      "p75": 1350.4638671875
+    },
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "iife-call",
+      "avgNsPerCall": 8.72543465692303,
+      "p75": 8.4638671875
+    },
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "iife-inline",
+      "avgNsPerCall": 7.425889524759547,
+      "p75": 7.283203125
+    },
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "stmt",
+      "avgNsPerCall": 11.488967765461314,
+      "p75": 11.566748142242432
+    },
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "tree",
+      "avgNsPerCall": 8.018973814116585,
+      "p75": 8.576224327087402
+    },
+    {
+      "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
+      "name": "hand",
+      "avgNsPerCall": 6.374758658201798,
+      "p75": 7.488469362258911
+    }
+  ]
+}
