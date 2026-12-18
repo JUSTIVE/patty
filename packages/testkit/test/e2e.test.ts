@@ -13,6 +13,7 @@ const VALUES: unknown[] = [
   { type: 'noop' }, { type: 'ping' }, { type: 'unknown' }, { a: 1, b: 2 }, { a: 'x', b: 3 },
   { name: 'Alice', age: 30, role: 'admin', tags: ['a'] }, { name: null, age: 5, role: 'user' }, { name: 'Bo', age: 10, role: 'guest' },
   { name: 'Avery', age: 40, role: 'user', tags: ['x', 1] }, [], [1, 2], ['a', 'b'], () => 0,
+  { type: 'q', by: 1 }, { kind: 'a' }, { kind: 'z', n: 3 }, 'x', { a: { status: 'ok' } }, { b: { status: 1 }, a: {} },
 ];
 
 
@@ -156,6 +157,37 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       const isBig = P.when((n: unknown) => typeof n === 'number' && n > LIMIT);
       const nullable = P.union(null, undefined);
       export const f = (x: any) => match(x).with(isBig, () => 'big').with(nullable, () => 'nullish').with(P.not(nullable), () => 'other').exhaustive();
+    `);
+
+    same('스프레드: const 객체·배열은 펼치고, 그 밖은 그 구문만 런타임 패턴으로', `
+      import { match, P } from 'ts-pattern';
+      const base = { type: P.string } as const;
+      const KINDS = ['a', 'b'] as const;
+      let dyn: any = { kind: P.select('k') };
+      let more: any[] = ['x', 'y'];
+      export const f = (x: any) => match(x)
+        .with({ ...base, by: P.number }, (v) => ['base', v.by])
+        .with({ kind: P.union(...KINDS) }, (v) => ['kinds', v.kind])
+        .with({ ...dyn, n: P.select('n') }, (s) => ['dyn', s])
+        .with(P.union(...more), (v) => ['more', v])
+        .otherwise(() => 'none');
+    `);
+
+    same('계산된 문자열 키는 그 객체만 런타임 패턴으로', `
+      import { match, P } from 'ts-pattern';
+      export const f = (x: any) => {
+        const out: unknown[] = [];
+        for (const key of ['a', 'b'] as string[]) {
+          out.push(match(x).with({ [key]: { status: P.select() } }, (s) => [key, s]).otherwise(() => null));
+        }
+        return out;
+      };
+    `);
+
+    same('변수 대입 자리의 런타임 조각이 쓰는 P import 는 남깁니다', `
+      import { match, P } from 'ts-pattern';
+      let extra: any = { a: 'a' };
+      export function f(x: any) { const r = match(x).with({ ...extra, b: P.select() }, (b) => ['b', b]).otherwise(() => 'none'); return r; }
     `);
 
     same('블록 본문 핸들러·exhaustive(handler)', `

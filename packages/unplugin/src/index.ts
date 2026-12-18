@@ -55,7 +55,7 @@ export const unpluginPatty = createUnplugin((options: PattyOptions = {}) => {
       return options.include ? options.include(file) : SCRIPT.test(file) && !file.includes('/node_modules/');
     },
     transform(code, id) {
-      if (!code.includes('ts-pattern')) return null;
+      if (!/['"]ts-pattern['"]/.test(code)) return null;
       const file = id.split('?')[0]!;
       if (options.frontend === 'babel') {
         const out = transformSync(code, {

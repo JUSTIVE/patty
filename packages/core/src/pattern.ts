@@ -97,10 +97,27 @@ const BIGINT_CHECKS: Record<string, number> = {
   between: 2, lt: 1, gt: 1, lte: 1, gte: 1, positive: 0, negative: 0,
 };
 
-export function normalizePattern(syn: Syn, loc?: Loc): Pat {
-  const v = evalSyn(syn, loc);
-  if (v.k !== 'pat') throw new PattyError('PATTY005', `P 의 함수 \`${v.k === 'fn' ? v.name : 'P'}\` 를 호출하지 않고 패턴 자리에 썼습니다.`, loc);
-  return v.pat;
+let onFallback: ((id: HoleId) => void) | undefined;
+
+/**
+ * 패턴을 정규화합니다. 정적으로 풀 수 없는 구문에 원본 조각(whole)이 있으면 그 조각을 런타임 값 패턴으로 바꾸고
+ * fallback 에 알립니다(코드 생성기가 그 조각의 평가 순서를 맞추는 데 씀).
+ */
+export function normalizePattern(syn: Syn, loc?: Loc, fallback?: (id: HoleId) => void): Pat {
+  const outer = onFallback;
+  if (fallback) onFallback = fallback;
+  try {
+    const v = evalSyn(syn, loc);
+    if (v.k !== 'pat') throw new PattyError('PATTY005', `P 의 함수 \`${v.k === 'fn' ? v.name : 'P'}\` 를 호출하지 않고 패턴 자리에 썼습니다.`, loc);
+    return v.pat;
+  } catch (e) {
+    const whole = 'whole' in syn ? syn.whole : undefined;
+    if (!(e instanceof PattyError) || !whole) throw e;
+    onFallback?.(whole.id);
+    return { t: 'runtime', ref: { id: whole.id, facts: whole.facts } };
+  } finally {
+    if (fallback) onFallback = outer;
+  }
 }
 
 function evalSyn(syn: Syn, loc?: Loc): PVal {

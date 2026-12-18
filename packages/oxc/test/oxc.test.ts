@@ -16,6 +16,16 @@ describe('oxc 프런트엔드', () => {
     expect(r.map?.mappings.length).toBeGreaterThan(0);
   });
 
+  it('JS 파일도 컴파일합니다(TS-ESTree 모양으로 파싱)', () => {
+    const r = transform('a.js', `import { match, P } from 'ts-pattern';\nexport const f = (x) => match(x).with({ a: P.number }, () => 1).otherwise(() => 0);\n`)!;
+    expect(r.compiled).toBe(1);
+    expect(r.code).not.toMatch(/\.with\(/);
+  });
+
+  it('주석에만 ts-pattern 이 나오는 파일은 건드리지 않습니다', () => {
+    expect(transform('a.js', `// ts-pattern 을 옮긴 것입니다\nexport const x = (a) => a;\n`)).toBeNull();
+  });
+
   it('지역 변수로 가려진 match·P 는 건드리지 않습니다', () => {
     const src = `import { match, P } from 'ts-pattern';\nexport function f(match: any) { return match(1).with(2, () => 3).otherwise(() => 4); }\n`;
     expect(transform('a.ts', src)).toBeNull();

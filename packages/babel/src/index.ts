@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
-  PattyError, type Position, type Syn, type Terminal, type ValueKind,
+  PattyError, type Position, type Syn, type Terminal, type ValueKind, type Whole,
 } from '@patty/core';
 import { createTypeProvider, type TypeProvider } from '@patty/types';
 
@@ -341,9 +341,16 @@ function patternSyn(p: NodePath, ctx: Ctx, inl: Inline = null): Syn {
   if (lit) return lit;
   if (t.isObjectExpression(node)) {
     const props: Extract<Syn, { k: 'obj' }>['props'] = [];
+    const whole = wholeOf(p, ctx, inl);
     for (const prop of (inner as NodePath<t.ObjectExpression>).get('properties')) {
       const pn = prop.node;
-      if (!t.isObjectProperty(pn)) return { k: 'unsupported', what: '객체 패턴의 스프레드·메서드', loc: locOf(pn, ctx.file) };
+      // { ...pat } 의 pat 이 펼칠 수 있는 const 객체 패턴이면 그 속성을 그 자리에 넣습니다(뒤 키가 앞 키를 덮음 — 코어가 처리).
+      if (prop.isSpreadElement()) {
+        const spread = constPattern(prop.get('argument') as NodePath, ctx, inl);
+        if (spread?.k === 'obj') { props.push(...spread.props); continue; }
+        return { k: 'unsupported', what: '객체 패턴의 스프레드', loc: locOf(pn, ctx.file), whole };
+      }
+      if (!t.isObjectProperty(pn)) return { k: 'unsupported', what: '객체 패턴의 메서드', loc: locOf(pn, ctx.file) };
       const k = propKey(pn);
       let key: string | { hole: number; facts: HoleFacts };
       if (k !== null) key = k;
@@ -354,7 +361,7 @@ function patternSyn(p: NodePath, ctx: Ctx, inl: Inline = null): Syn {
       }
       props.push({ key, value: patternSyn(prop.get('value') as NodePath, ctx, inl) });
     }
-    return { k: 'obj', props };
+    return { k: 'obj', props, whole };
   }
   if (t.isArrayExpression(node)) {
     const items: Syn[] = [];
@@ -362,7 +369,7 @@ function patternSyn(p: NodePath, ctx: Ctx, inl: Inline = null): Syn {
       if (!el.node) return { k: 'unsupported', what: '배열 패턴의 빈 자리', loc: locOf(node, ctx.file) };
       items.push(el.isSpreadElement() ? { k: 'spread', arg: patternSyn(el.get('argument'), ctx, inl) } : patternSyn(el, ctx, inl));
     }
-    return { k: 'arr', items };
+    return { k: 'arr', items, whole: wholeOf(p, ctx, inl) };
   }
   if (isPRooted(inner, ctx)) return pSyn(inner, ctx, inl);
   // 같은 모듈의 const 패턴은 펼칩니다. 안의 원본 조각은 쓰는 자리로 옮겨도 뜻이 같을 때만 복사해 씁니다(inlineHole).
@@ -413,9 +420,30 @@ function inlineHole(p: NodePath, ctx: Ctx, inl: NonNullable<Inline>): Syn {
   return hole(p, ctx, true);
 }
 
+/** 구문 전체를 담은 구멍(코어가 못 풀면 런타임 패턴으로 씀)입니다. 옮겨도 뜻이 같을 때만 만듭니다. */
+function wholeOf(p: NodePath, ctx: Ctx, inl: Inline): Whole | undefined {
+  const h = inl ? inlineHole(p, ctx, inl) : hole(p, ctx);
+  return h.k === 'hole' ? { id: h.id, facts: h.facts } : undefined;
+}
+
+/** 식별자가 펼칠 수 있는 const 패턴(객체·배열 리터럴)이면 그 Syn 입니다. */
+function constPattern(p: NodePath, ctx: Ctx, inl: Inline): Syn | null {
+  const node = unwrap(p.node);
+  if (!t.isIdentifier(node)) return null;
+  const inner = unwrapPath(p);
+  const binding = inner.scope.getBinding(node.name);
+  if (binding?.kind !== 'const' || !binding.path.isVariableDeclarator() || inl?.seen.has(binding.path.node)) return null;
+  const init = binding.path.get('init');
+  const initNode = init.node && unwrap(init.node);
+  if (!initNode || !(t.isObjectExpression(initNode) || t.isArrayExpression(initNode))) return null;
+  const next: Inline = { use: inl?.use ?? inner, seen: new Set([...(inl?.seen ?? []), binding.path.node]) };
+  const syn = patternSyn(init as NodePath, ctx, next);
+  return blocksInline(syn) ? null : syn;
+}
+
 function blocksInline(s: Syn): boolean {
   switch (s.k) {
-    case 'unsupported': return true;
+    case 'unsupported': return !s.whole;
     case 'obj': return s.props.some((p) => blocksInline(p.value));
     case 'arr': return s.items.some(blocksInline);
     case 'spread': return blocksInline(s.arg);
@@ -436,9 +464,16 @@ function pSyn(p: NodePath, ctx: Ctx, inlining: Inline): Syn {
     return { k: 'member', obj: pSyn(obj, ctx, inlining), prop: k };
   }
   if (t.isCallExpression(n)) {
-    const args = p.get('arguments') as NodePath[];
-    if (args.some((a) => a.isSpreadElement())) return { k: 'spread', arg: { k: 'lit', v: undefined } };
-    return { k: 'call', callee: pSyn(p.get('callee') as NodePath, ctx, inlining), args: args.map((a) => patternSyn(a, ctx, inlining)) };
+    const whole = wholeOf(p, ctx, inlining);
+    const args: Syn[] = [];
+    for (const a of p.get('arguments') as NodePath[]) {
+      if (!a.isSpreadElement()) { args.push(patternSyn(a, ctx, inlining)); continue; }
+      // P.union(...XS) 의 XS 가 펼칠 수 있는 const 배열이면 원소를 인자로 넣습니다.
+      const spread = constPattern(a.get('argument') as NodePath, ctx, inlining);
+      if (spread?.k === 'arr' && !spread.items.some((i) => i.k === 'spread')) { args.push(...spread.items); continue; }
+      return { k: 'unsupported', what: '인자 스프레드', loc: locOf(n, ctx.file), whole };
+    }
+    return { k: 'call', callee: pSyn(p.get('callee') as NodePath, ctx, inlining), args, whole };
   }
   return { k: 'unsupported', what: 'P 식', loc: locOf(n, ctx.file) };
 }
@@ -493,7 +528,9 @@ function hole(p: NodePath, ctx: Ctx, clone = false): Syn & { k: 'hole' } | Extra
     pure: isPure(node),
     fn,
     loc,
-    hasAwaitOrYield: hasAwaitOrYield(p),
+    get hasAwaitOrYield() {
+      return hasAwaitOrYield(p);
+    },
     get valueKind() {
       return (kind ??= ctx.typeOf(node));
     },

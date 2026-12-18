@@ -52,6 +52,10 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     fc.dictionary(fc.constantFrom(...KEYS), tie('p'), { minKeys: 1, maxKeys: 3 }).map(
       (o) => `{ ${Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(', ')} }`,
     ),
+    // 정적으로 못 푸는 구문(런타임 값 스프레드, 리터럴 배열 스프레드, 문자열 계산 키)은 그 구문만 런타임 패턴이 됩니다.
+    fc.tuple(tie('p'), fc.constantFrom(...KEYS), tie('p')).map(([o, k, v]) => `{ ...RT<{ ${k}: ${o} }>RT, b: ${v} }`),
+    fc.tuple(tie('p'), tie('p')).map(([a, b]) => `P.union(...[${a}, ${b}])`),
+    fc.tuple(fc.constantFrom(...KEYS), tie('p')).map(([k, v]) => `{ [String(${JSON.stringify(k)})]: ${v} }`),
     fc.array(tie('p'), { maxLength: 3 }).map((xs) => `[${xs.join(', ')}]`),
     fc.tuple(tie('p'), tie('p')).map(([a, b]) => `P.union(${a}, ${b})`),
     fc.tuple(tie('p'), tie('p')).map(([a, b]) => `P.intersection(${a}, ${b})`),

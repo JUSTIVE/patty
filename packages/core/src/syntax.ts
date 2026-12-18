@@ -71,15 +71,24 @@ export type Param =
 export type Syn =
   | { k: 'lit'; v: string | number | boolean | bigint | null | undefined }
   /** 객체 패턴. 키는 문자열이거나, 심볼 값을 내는 계산된 키(구멍)입니다. */
-  | { k: 'obj'; props: { key: string | { hole: HoleId; facts: HoleFacts }; value: Syn }[] }
-  | { k: 'arr'; items: Syn[] }
+  | { k: 'obj'; props: { key: string | { hole: HoleId; facts: HoleFacts }; value: Syn }[]; whole?: Whole }
+  | { k: 'arr'; items: Syn[]; whole?: Whole }
   | { k: 'spread'; arg: Syn }
   | { k: 'P' }
-  | { k: 'member'; obj: Syn; prop: string }
-  | { k: 'call'; callee: Syn; args: Syn[] }
+  | { k: 'member'; obj: Syn; prop: string; whole?: Whole }
+  | { k: 'call'; callee: Syn; args: Syn[]; whole?: Whole }
   | { k: 'hole'; id: HoleId; facts: HoleFacts }
   /** 프런트엔드가 해석할 수 없는 구문(계산된 키 등). 진단에 씁니다. */
-  | { k: 'unsupported'; what: string; loc?: Loc };
+  | { k: 'unsupported'; what: string; loc?: Loc; whole?: Whole };
+
+/**
+ * 그 구문 전체를 담은 원본 조각입니다. 코어가 이 구문을 정적으로 풀지 못하면(스프레드, 계산된 문자열 키 등)
+ * 이 조각을 런타임 값 패턴으로 맞춥니다. 패턴 식은 그 자체로 ts-pattern 패턴을 만드는 코드이므로 의미가 같습니다.
+ */
+export interface Whole {
+  id: HoleId;
+  facts: HoleFacts;
+}
 
 export type Arm =
   | { k: 'with'; patterns: Syn[]; guard?: Syn; handler: Syn; loc?: Loc }

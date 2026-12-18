@@ -12,7 +12,7 @@ import { parseSync } from 'oxc-parser';
 import { resolve } from 'node:path';
 import {
   type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
-  PattyError, type Position, type Syn, type Terminal, type ValueKind,
+  PattyError, type Position, type Syn, type Terminal, type ValueKind, type Whole,
 } from '@patty/core';
 import type { TypeProvider } from '@patty/types';
 
@@ -42,8 +42,10 @@ export class PattyOxcError extends Error {}
 
 /** ts-pattern 을 import 하지 않는 파일은 파싱 없이 그대로 돌려줍니다. */
 export function transform(file: string, code: string, options: OxcTransformOptions = {}): OxcTransformResult | null {
-  if (!code.includes('ts-pattern')) return null;
-  const parsed = parseSync(file, code, { range: true });
+  // ts-pattern 을 모듈 이름으로 쓰는 파일만 봅니다(주석에 이름만 나오는 파일은 건너뜀).
+  if (!/['"]ts-pattern['"]/.test(code)) return null;
+  // JS 파일도 TS-ESTree 모양으로 받아야 scope-manager 가 읽습니다.
+  const parsed = parseSync(file, code, { range: true, astType: 'ts' });
   if (parsed.errors.length) return null; // 문법 오류는 다음 단계(번들러·TS)가 보고하게 둡니다.
   return new OxcFile(file, code, parsed.program, parsed.comments, options).run();
 }
@@ -234,10 +236,13 @@ class OxcFile {
 
   private pruneImports(): void {
     const replaced = this.edits.filter((e) => e.kind === 'replace');
+    // 참조가 출력에 남으면 살아 있습니다: 어떤 바꾸기 편집에도 안 덮였거나, 어떤 편집(삽입 포함, 예: 변수 대입 자리의
+    // 앞 삽입)의 구멍으로 다시 나오는 경우.
     const live = (v: Variable) =>
       v.references.some((r) => {
         const id = r.identifier as N;
-        return !replaced.some((e) => id.start >= e.start && id.end <= e.end && !this.inHole(e, id));
+        const covered = replaced.some((e) => id.start >= e.start && id.end <= e.end);
+        return !covered || this.edits.some((e) => this.inHole(e, id));
       });
     for (const decl of this.importDecls) {
       const keep: string[] = [];
@@ -438,8 +443,15 @@ class OxcFile {
     if (lit) return lit;
     if (n.type === 'ObjectExpression') {
       const props: Extract<Syn, { k: 'obj' }>['props'] = [];
+      const whole = this.wholeOf(node, inl);
       for (const p of n.properties) {
-        if (p.type !== 'Property' || p.kind !== 'init' || p.method) return { k: 'unsupported', what: '객체 패턴의 스프레드·메서드', loc: this.loc(p.start) };
+        // { ...pat } 의 pat 이 펼칠 수 있는 const 객체 패턴이면 그 속성을 그 자리에 넣습니다.
+        if (p.type === 'SpreadElement') {
+          const spread = this.constPattern(p.argument, inl);
+          if (spread?.k === 'obj') { props.push(...spread.props); continue; }
+          return { k: 'unsupported', what: '객체 패턴의 스프레드', loc: this.loc(p.start), whole };
+        }
+        if (p.type !== 'Property' || p.kind !== 'init' || p.method) return { k: 'unsupported', what: '객체 패턴의 메서드', loc: this.loc(p.start) };
         const k = propKey(p);
         let key: string | { hole: number; facts: HoleFacts };
         if (k !== null) key = k;
@@ -450,7 +462,7 @@ class OxcFile {
         }
         props.push({ key, value: this.patternSyn(p.value, inl) });
       }
-      return { k: 'obj', props };
+      return { k: 'obj', props, whole };
     }
     if (n.type === 'ArrayExpression') {
       const items: Syn[] = [];
@@ -458,7 +470,7 @@ class OxcFile {
         if (!e) return { k: 'unsupported', what: '배열 패턴의 빈 자리', loc: this.loc(n.start) };
         items.push(e.type === 'SpreadElement' ? { k: 'spread', arg: this.patternSyn(e.argument, inl) } : this.patternSyn(e, inl));
       }
-      return { k: 'arr', items };
+      return { k: 'arr', items, whole: this.wholeOf(node, inl) };
     }
     if (this.isPRooted(n)) return this.pSyn(n, inl);
     // 같은 모듈의 const 패턴은 펼칩니다. 안의 원본 조각은 쓰는 자리로 옮겨도 뜻이 같을 때만 씁니다(inlineHole).
@@ -511,6 +523,24 @@ class OxcFile {
     return this.hole(node, true);
   }
 
+  /** 구문 전체를 담은 구멍(코어가 못 풀면 런타임 패턴으로 씀)입니다. 옮겨도 뜻이 같을 때만 만듭니다. */
+  private wholeOf(node: N, inl: { use: N; seen: Set<N> } | null): Whole | undefined {
+    const h = inl ? this.inlineHole(node, inl) : this.hole(node);
+    return h.k === 'hole' ? { id: h.id, facts: h.facts } : undefined;
+  }
+
+  /** 식별자가 펼칠 수 있는 const 패턴(객체·배열 리터럴)이면 그 Syn 입니다. */
+  private constPattern(node: N, inl: { use: N; seen: Set<N> } | null): Syn | null {
+    const n = unwrap(node);
+    if (n.type !== 'Identifier') return null;
+    const def = this.refs.get(n)?.defs[0];
+    if (def?.type !== 'Variable' || def.parent?.kind !== 'const' || !def.node.init || inl?.seen.has(def.node)) return null;
+    const init = unwrap(def.node.init);
+    if (init.type !== 'ObjectExpression' && init.type !== 'ArrayExpression') return null;
+    const syn = this.patternSyn(def.node.init, { use: inl?.use ?? n, seen: new Set([...(inl?.seen ?? []), def.node]) });
+    return blocksInline(syn) ? null : syn;
+  }
+
   /** 노드를 품는 가장 안쪽 스코프입니다. */
   private scopeOf(node: N): Scope | null {
     for (let cur: N | undefined = node; cur; cur = this.parents.get(cur)) {
@@ -529,8 +559,16 @@ class OxcFile {
       return { k: 'member', obj: this.pSyn(n.object, inlining), prop: k };
     }
     if (n.type === 'CallExpression') {
-      if (n.arguments.some((a: N) => a.type === 'SpreadElement')) return { k: 'spread', arg: { k: 'lit', v: undefined } };
-      return { k: 'call', callee: this.pSyn(n.callee, inlining), args: n.arguments.map((a: N) => this.patternSyn(a, inlining)) };
+      const whole = this.wholeOf(n, inlining);
+      const args: Syn[] = [];
+      for (const a of n.arguments as N[]) {
+        if (a.type !== 'SpreadElement') { args.push(this.patternSyn(a, inlining)); continue; }
+        // P.union(...XS) 의 XS 가 펼칠 수 있는 const 배열이면 원소를 인자로 넣습니다.
+        const spread = this.constPattern(a.argument, inlining);
+        if (spread?.k === 'arr' && !spread.items.some((i) => i.k === 'spread')) { args.push(...spread.items); continue; }
+        return { k: 'unsupported', what: '인자 스프레드', loc: this.loc(n.start), whole };
+      }
+      return { k: 'call', callee: this.pSyn(n.callee, inlining), args, whole };
     }
     return { k: 'unsupported', what: 'P 식', loc: this.loc(n.start) };
   }
@@ -563,7 +601,9 @@ class OxcFile {
       pure: isPure(node),
       fn,
       loc: this.loc(node.start),
-      hasAwaitOrYield: !isFunction(n) && hasAwaitOrYield(node),
+      get hasAwaitOrYield() {
+        return !isFunction(n) && hasAwaitOrYield(node);
+      },
       get valueKind() {
         return (kind ??= self.typeOf(node));
       },
@@ -864,7 +904,7 @@ function propKey(p: N): string | null {
 
 function blocksInline(s: Syn): boolean {
   switch (s.k) {
-    case 'unsupported': return true;
+    case 'unsupported': return !s.whole;
     case 'obj': return s.props.some((p) => blocksInline(p.value));
     case 'arr': return s.items.some(blocksInline);
     case 'spread': return blocksInline(s.arg);

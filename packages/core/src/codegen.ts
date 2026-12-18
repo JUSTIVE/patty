@@ -125,6 +125,9 @@ class Gen {
   /** 갈래별(마지막은 종결)로 평가해야 하는 부작용 있는 인자 대입문입니다. */
   private evals: string[][] = [];
   private helpers = new Map<string, string>();
+  /** 정적으로 못 풀어 통째로 런타임 패턴이 된 구문(whole)의 구멍 번호입니다. */
+  private fallbacks = new Set<HoleId>();
+  private normalized = new Map<Syn, Pat>();
   private runtimeLocs: Loc[] = [];
 
   private site: MatchSite;
@@ -176,10 +179,12 @@ class Gen {
   }
 
   isMatching(pattern: Syn, withValue: boolean): CompileOutput {
-    const p = normalizePattern(pattern, this.site.loc);
+    const p = this.norm(pattern);
     // 부작용 있는 조각은 바깥 함수의 인자로 받아 한 번만 평가합니다.
     const impure: [string, string][] = [];
-    const visit = (s: Syn) => {
+    this.norm(pattern);
+    const visit = (s: Syn): void => {
+      if ('whole' in s && s.whole && this.fallbacks.has(s.whole.id)) return visit({ k: 'hole', id: s.whole.id, facts: s.whole.facts });
       if (s.k === 'hole' && !s.facts.pure && !s.facts.fn) {
         const name = this.opts.fresh('arg');
         impure.push([name, holeName(s.id)]);
@@ -332,9 +337,12 @@ class Gen {
    * 부작용 있는 조각은 갈래마다 그 순서대로 임시 변수에 담고, 맞은 뒤에는 남은 갈래의 것을 핸들러 다음에 평가합니다.
    */
   private prepass(): void {
+    for (const arm of this.site.arms) if (arm.k === 'with') arm.patterns.forEach((p) => this.norm(p, arm.loc));
     let cur: string[] = [];
     const visit = (s: Syn | undefined) => {
       if (!s) return;
+      // 통째로 런타임 패턴이 된 구문은 그 조각 하나만 평가합니다.
+      if ('whole' in s && s.whole && this.fallbacks.has(s.whole.id)) return visit({ k: 'hole', id: s.whole.id, facts: s.whole.facts });
       switch (s.k) {
         case 'hole':
           if (!s.facts.pure && !s.facts.fn) {
@@ -373,6 +381,13 @@ class Gen {
     return this.evals.slice(i + 1).flat();
   }
 
+  /** 패턴을 한 번만 정규화해 둡니다(prepass 가 런타임으로 바뀐 구문을 알아야 함). */
+  private norm(p: Syn, loc?: Loc): Pat {
+    let n = this.normalized.get(p);
+    if (!n) this.normalized.set(p, (n = normalizePattern(p, loc ?? this.site.loc, (id) => this.fallbacks.add(id))));
+    return n;
+  }
+
   private ref(r: Ref): string {
     const known = this.refs.get(r.id);
     if (known) return known;
@@ -409,7 +424,7 @@ class Gen {
       const cond = `${this.ref(syn2ref(arm.pred))}(${whole})`;
       return { parts: [cond], args: [{ code: () => whole }, { code: () => whole }] };
     }
-    const pats = arm.patterns.map((p) => normalizePattern(p, arm.loc));
+    const pats = arm.patterns.map((p) => this.norm(p, arm.loc));
     let parts: string[];
     let sel: HArg | null;
     if (pats.length === 1 && !dynamicKeys(pats[0]!)) {
