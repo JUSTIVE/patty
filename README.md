@@ -11,8 +11,8 @@ const reduce = (state: number, action: Action) =>
     .with({ type: 'reset' }, () => 0)
     .otherwise(() => state);
 
-// patty 출력
-const reduce = (state, action) => {
+// patty 출력(타입 표기는 뒤의 TS 변환이 지웁니다)
+const reduce = (state: number, action: Action) => {
   const _in = action;
   if (typeof _in === "object" && _in !== null) {
     if (_in.type === "inc" && "by" in _in) {
