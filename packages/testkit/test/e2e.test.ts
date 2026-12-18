@@ -110,6 +110,24 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       }
     `);
 
+    it('isMatching: boolean 을 돌려주고, 부작용 있는 패턴 인자는 술어를 만들 때 한 번만 평가합니다', () => {
+      const src = `
+        import { isMatching, P } from 'ts-pattern';
+        export let made = 0;
+        const make = () => (made++, (v: any) => v.length);
+        export const isNamed = isMatching({ name: P.when(make()) });
+        export const check = (x: any, min: number) => isMatching({ n: P.number.gte(min) }, x);
+      `;
+      const code = compile(frontend, src);
+      expect(code).not.toMatch(/_tsPattern\.isMatching/);
+      const ours = load(code);
+      const ref = load(compile('none', src));
+      for (const v of [{ name: 'ab' }, { name: '' }, {}, null]) expect(ours.isNamed(v)).toBe(ref.isNamed(v));
+      expect(ours.isNamed({ name: 'ab' })).toBe(true);
+      expect(ours.made).toBe(ref.made);
+      for (const [x, m] of [[{ n: 3 }, 2], [{ n: 1 }, 2], [{}, 0]] as const) expect(ours.check(x, m)).toBe(ref.check(x, m));
+    });
+
     same('블록 본문 핸들러·exhaustive(handler)', `
       import { match, P } from 'ts-pattern';
       export function f(x: any) {

@@ -15,7 +15,7 @@ import { generate } from '@babel/generator';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
-  type Arm, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
+  type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
   PattyError, type Position, type Syn, type Terminal, type ValueKind,
 } from '@patty/core';
 import { createTypeProvider, type TypeProvider } from '@patty/types';
@@ -63,18 +63,29 @@ export default function pattyBabel(_api: unknown, options: PattyBabelOptions = {
           return provider.valueKind(file, node.start, node.end);
         };
 
-        const roots: { path: NodePath<t.CallExpression>; depth: number }[] = [];
+        const roots: { path: NodePath<t.CallExpression>; depth: number; kind: 'match' | 'isMatching' }[] = [];
         program.traverse({
           CallExpression(p) {
-            if (isImported(p.get('callee'), imports, 'match')) roots.push({ path: p, depth: p.getAncestry().length });
+            const callee = p.get('callee');
+            if (isImported(callee, imports, 'match')) roots.push({ path: p, depth: p.getAncestry().length, kind: 'match' });
+            else if (isImported(callee, imports, 'isMatching')) roots.push({ path: p, depth: p.getAncestry().length, kind: 'isMatching' });
           },
         });
         // 바깥 사슬의 핸들러 안에 있는 사슬을 먼저 바꿉니다.
         roots.sort((a, b) => b.depth - a.depth);
 
         const ctx: Ctx = { program, imports, file, typeOf, holes: new Map(), next: 0, neName: undefined, frames: new Map(), fnPaths: new Map() };
-        for (const { path } of roots) {
+        for (const { path, kind } of roots) {
           if (path.removed || !path.node) continue;
+          if (kind === 'isMatching') {
+            if (hasIgnore(path.node) || hasIgnore(path.getStatementParent()?.node ?? path.node)) {
+              report.ignored.push(locOf(path.node, file)!);
+              continue;
+            }
+            compileIsMatchingCall(path, ctx);
+            report.compiled++;
+            continue;
+          }
           const chain = readChain(path, ctx);
           if (chain.ignored) {
             report.ignored.push(locOf(chain.terminal.node, file)!);
@@ -132,7 +143,7 @@ function pruneImports(program: NodePath<t.Program>, imp: Imports): void {
     for (const spec of decl.get('specifiers')) {
       const local = spec.node.local.name;
       const exported = imp.named.get(local);
-      if ((exported === 'match' || exported === 'P' || imp.namespaces.has(local)) && !program.scope.getBinding(local)?.referenced) spec.remove();
+      if ((exported === 'match' || exported === 'P' || exported === 'isMatching' || imp.namespaces.has(local)) && !program.scope.getBinding(local)?.referenced) spec.remove();
     }
     if (decl.node.specifiers.length === 0) decl.remove();
   }
@@ -240,6 +251,26 @@ function compileChain(chain: Chain, ctx: Ctx): void {
     if (e instanceof PattyError) {
       const at = e.diagnostic.loc ? ctx.frames.get(key(e.diagnostic.loc)) : undefined;
       throw frameError(at ?? match, e);
+    }
+    throw e;
+  }
+}
+
+function compileIsMatchingCall(call: NodePath<t.CallExpression>, ctx: Ctx): void {
+  try {
+    const args = call.get('arguments') as NodePath[];
+    if (args.some((a) => a.isSpreadElement())) throw new PattyError('PATTY003', 'isMatching() 에 스프레드 인자를 쓸 수 없습니다.');
+    if (args.length !== 1 && args.length !== 2) throw new PattyError('PATTY005', 'isMatching() 은 인자를 하나나 둘 받습니다.');
+    const out = compileIsMatching(patternSyn(args[0]!, ctx), args[1] ? hole(args[1], ctx) : null, {
+      fresh: (hint) => call.scope.generateUid(hint),
+      nonExhaustiveError: () => nonExhaustiveName(ctx),
+    }, locOf(call.node, ctx.file));
+    call.replaceWith(fill(parseExpression(out.code), ctx));
+    if (out.hoisted.length) hoist(out.hoisted.join('\n'), ctx);
+  } catch (e) {
+    if (e instanceof PattyError) {
+      const at = e.diagnostic.loc ? ctx.frames.get(key(e.diagnostic.loc)) : undefined;
+      throw frameError(at ?? call, e);
     }
     throw e;
   }

@@ -11,7 +11,7 @@ import MagicString from 'magic-string';
 import { parseSync } from 'oxc-parser';
 import { resolve } from 'node:path';
 import {
-  type Arm, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
+  type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
   PattyError, type Position, type Syn, type Terminal, type ValueKind,
 } from '@patty/core';
 import type { TypeProvider } from '@patty/types';
@@ -104,15 +104,27 @@ class OxcFile {
 
   run(): OxcTransformResult | null {
     if (!this.findImports()) return null;
-    const roots: { node: N; depth: number }[] = [];
+    const roots: { node: N; depth: number; kind: 'match' | 'isMatching' }[] = [];
     walk(this.program, (node) => {
-      if (node.type === 'CallExpression' && this.isImported(node.callee, 'match')) roots.push({ node, depth: this.depth(node) });
+      if (node.type !== 'CallExpression') return;
+      if (this.isImported(node.callee, 'match')) roots.push({ node, depth: this.depth(node), kind: 'match' });
+      else if (this.isImported(node.callee, 'isMatching')) roots.push({ node, depth: this.depth(node), kind: 'isMatching' });
     });
     if (!roots.length) return null;
     roots.sort((a, b) => b.depth - a.depth);
     const ignored: Loc[] = [];
     let compiled = 0;
-    for (const { node } of roots) {
+    for (const { node, kind } of roots) {
+      if (kind === 'isMatching') {
+        const stmt = this.statementOf(node);
+        if (this.ignoreBefore(node.start) || (stmt && this.ignoreBefore(stmt.start))) {
+          ignored.push(this.loc(node.start));
+          continue;
+        }
+        this.compileIsMatchingCall(node);
+        compiled++;
+        continue;
+      }
       const chain = this.readChain(node);
       if (chain.ignored) {
         ignored.push(this.loc(chain.terminal.start));
@@ -231,7 +243,7 @@ class OxcFile {
           continue;
         }
         const exported = v ? this.importVars.get(v) : undefined;
-        if (v && (exported === 'match' || exported === 'P') && !live(v)) { changed = true; continue; }
+        if (v && (exported === 'match' || exported === 'P' || exported === 'isMatching') && !live(v)) { changed = true; continue; }
         keep.push(text);
       }
       if (this.neName && decl === this.importDecls[0] && ![...this.importVars.values()].includes('NonExhaustiveError')) {
@@ -322,17 +334,36 @@ class OxcFile {
       });
       this.emit(terminal, position, out.code, out.resultVar);
       if (anchor && out.temps?.length) this.declareTemps(anchor, out.temps);
-      if (out.hoisted.length) {
-        // import 문 자체는 나중에 정리 편집으로 바뀔 수 있어, import 뒤 첫 문장 앞에 넣습니다.
-        const body = this.program.body as N[];
-        const first = body.find((s) => s.type !== 'ImportDeclaration');
-        const at = first ? first.start : this.code.length;
-        this.edit(at, at, `${out.hoisted.join('\n')}\n`, 'before');
-      }
+      if (out.hoisted.length) this.hoistCode(out.hoisted);
     } catch (e) {
       if (e instanceof PattyError) throw this.fail(match, e);
       throw e;
     }
+  }
+
+  private compileIsMatchingCall(call: N): void {
+    try {
+      const args = call.arguments as N[];
+      if (args.some((a) => a.type === 'SpreadElement')) throw new PattyError('PATTY003', 'isMatching() 에 스프레드 인자를 쓸 수 없습니다.');
+      if (args.length !== 1 && args.length !== 2) throw new PattyError('PATTY005', 'isMatching() 은 인자를 하나나 둘 받습니다.');
+      const out = compileIsMatching(this.patternSyn(args[0]), args[1] ? this.hole(args[1]) : null, {
+        fresh: (hint) => this.fresh(hint),
+        nonExhaustiveError: () => this.nonExhaustiveName(),
+      }, this.loc(call.start));
+      this.edit(call.start, call.end, `(${out.code})`);
+      if (out.hoisted.length) this.hoistCode(out.hoisted);
+    } catch (e) {
+      if (e instanceof PattyError) throw this.fail(call, e);
+      throw e;
+    }
+  }
+
+  private hoistCode(hoisted: string[]): void {
+    // import 문 자체는 나중에 정리 편집으로 바뀔 수 있어, import 뒤 첫 문장 앞에 넣습니다.
+    const body = this.program.body as N[];
+    const first = body.find((s) => s.type !== 'ImportDeclaration');
+    const at = first ? first.start : this.code.length;
+    this.edit(at, at, `${hoisted.join('\n')}\n`, 'before');
   }
 
   private withArm(args: N[]): Arm {

@@ -8,7 +8,7 @@
  */
 import { PattyError } from './diagnostics.ts';
 import { ANON, type Arg, dynamicKeys, normalizePattern, type Pat, type Ref, rejectsUndefined, selectionKeys, writeKeys } from './pattern.ts';
-import { type Arm, bodyName, type FnFacts, holeName, type HoleId, type MatchSite, type Param, type Syn } from './syntax.ts';
+import { type Arm, bodyName, type FnFacts, holeName, type HoleId, type Loc, type MatchSite, type Param, type Syn } from './syntax.ts';
 
 export interface CompileOptions {
   /** 출력 위치에서 겹치지 않는 식별자를 만듭니다. */
@@ -95,6 +95,16 @@ export function compileMatch(site: MatchSite, opts: CompileOptions): CompileOutp
   return new Gen(site, opts).run();
 }
 
+/**
+ * isMatching(pattern) → 술어 함수 식, isMatching(pattern, value) → boolean 식입니다.
+ * ts-pattern 처럼 결과는 항상 boolean 이고 선택은 버립니다.
+ * 패턴의 부작용 있는 조각은 술어를 만들 때 한 번만 평가합니다(ts-pattern 은 패턴 객체를 그때 만듦).
+ */
+export function compileIsMatching(pattern: Syn, value: Syn | null, opts: CompileOptions, loc?: Loc): CompileOutput {
+  const site: MatchSite = { input: value ?? { k: 'lit', v: undefined }, arms: [], terminal: { k: 'run' }, position: 'expression', loc };
+  return new Gen(site, opts).isMatching(pattern, value !== null);
+}
+
 class Gen {
   private lets: string[] = [];
   private hoisted: string[] = [];
@@ -150,6 +160,36 @@ class Gen {
         break;
     }
     return { code, resultVar: this.resultVar, hoisted: this.hoisted };
+  }
+
+  isMatching(pattern: Syn, withValue: boolean): CompileOutput {
+    const p = normalizePattern(pattern, this.site.loc);
+    // 부작용 있는 조각은 바깥 함수의 인자로 받아 한 번만 평가합니다.
+    const impure: [string, string][] = [];
+    const visit = (s: Syn) => {
+      if (s.k === 'hole' && !s.facts.pure && !s.facts.fn) {
+        const name = this.opts.fresh('arg');
+        impure.push([name, holeName(s.id)]);
+        this.refs.set(s.id, name);
+      } else if (s.k === 'obj') s.props.forEach((x) => visit(x.value));
+      else if (s.k === 'arr') s.items.forEach(visit);
+      else if (s.k === 'spread') visit(s.arg);
+      else if (s.k === 'member') visit(s.obj);
+      else if (s.k === 'call') { visit(s.callee); s.args.forEach(visit); }
+    };
+    visit(pattern);
+    const v = this.opts.fresh('value');
+    const cond = this.cond(p, { code: v }, DISCARD);
+    const body = `${this.lets.length ? `let ${this.lets.join(', ')};\n` : ''}return ${cond === 'true' ? 'true' : `!!${paren(cond)}`};`;
+    const input = withValue ? this.synValue(this.site.input) : '';
+    if (!impure.length && this.hoistable(p)) {
+      const name = this.opts.fresh('isMatching');
+      this.hoisted.push(`function ${name}(${v}) {\n${body}\n}`);
+      return { code: withValue ? `${name}(${input})` : name, hoisted: this.hoisted };
+    }
+    const fn = `(${v}) => {\n${body}\n}`;
+    const made = impure.length ? `((${impure.map(([n]) => n).join(', ')}) => ${fn})(${impure.map(([, h]) => h).join(', ')})` : `(${fn})`;
+    return { code: withValue ? `${made}(${input})` : made, hoisted: this.hoisted };
   }
 
   /**

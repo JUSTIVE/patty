@@ -98,7 +98,10 @@ const source = fc.record({
     return `.with(${args.join(', ')})`;
   });
   const end = exhaustive ? '.exhaustive()' : `.otherwise((v: any) => ['otherwise', v])`;
-  return `import { match, P } from 'ts-pattern';\n${POSITIONS[position](`(match(x) as any)${withs.join('')}${end}`)}`;
+  // 첫 갈래의 첫 패턴으로 isMatching 두 꼴도 같이 비교합니다.
+  const first = arms[0]!.patterns[0]!;
+  const extra = `\nexport const g = (x: any) => isMatching(${first} as any, x);\nexport const h = isMatching(${first} as any);`;
+  return `import { isMatching, match, P } from 'ts-pattern';\n${POSITIONS[position](`(match(x) as any)${withs.join('')}${end}`)}${extra}`;
 });
 
 describe('차등 퍼징', () => {
@@ -108,12 +111,17 @@ describe('차등 퍼징', () => {
       fc.property(source, fc.array(value, { minLength: 30, maxLength: 30 }), (src, inputs) => {
         // `as any` 는 ts-pattern 타입 검사를 피하려는 것이라, 컴파일 대상 소스에서는 뺍니다.
         const plain = src.replace('(match(x) as any)', 'match(x)');
-        const ours = load(compile(frontend, plain)).f;
-        const ref = load(compile('none', plain)).f;
-        for (const x of inputs) {
-          const a = outcome(() => ours(x));
-          const b = outcome(() => ref(x));
-          if (a !== b) throw new Error(`불일치(${frontend})\n소스: ${plain}\n입력: ${show(x)}\npatty: ${a}\nts-pattern: ${b}`);
+        const code = compile(frontend, plain);
+        // 런타임 ts-pattern 호출이 남았으면(컴파일을 건너뛰었으면) 비교가 의미 없으므로 실패로 봅니다.
+        if (/\.with\(|_tsPattern\.(match|isMatching|P)\b/.test(code)) throw new Error(`컴파일되지 않음(${frontend})\n${plain}\n${code}`);
+        const ours = load(code);
+        const ref = load(compile('none', plain));
+        for (const fn of ['f', 'g', 'h'] as const) {
+          for (const x of inputs) {
+            const a = outcome(() => ours[fn](x));
+            const b = outcome(() => ref[fn](x));
+            if (a !== b) throw new Error(`불일치(${frontend}, ${fn})\n소스: ${plain}\n입력: ${show(x)}\npatty: ${a}\nts-pattern: ${b}`);
+          }
         }
       }),
       { numRuns: Number(process.env.FUZZ_RUNS ?? 300), seed: process.env.FUZZ_SEED ? Number(process.env.FUZZ_SEED) : undefined },
