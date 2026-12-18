@@ -76,13 +76,26 @@ const reduce = (state: number, action: Action) => {
    export default { plugins: [patty], presets: ['@babel/preset-typescript'] };
    ```
 
-5. 빌드하면 `patty: match N개 컴파일, …` 요약이 나옵니다. 빌드 에러(`PATTY001`~`006`)가 나면 메시지대로 고치거나 그 match 앞에 `// patty-ignore` 를 답니다. 동적 패턴이 있으면 타입 검사를 위해 `tsconfig.json` 이 필요합니다.
+5. **SWC**(`@swc/core`, `.swcrc`): Wasm 플러그인을 빌드해 `jsc.experimental.plugins` 에 넣습니다. `@swc/core` 1.16.31 이 쓰는 `swc_core` 87.0.1 로 빌드하며, SWC Wasm 플러그인은 `swc_core` 가 호환되는 호스트에서만 돌아 다른 `@swc/core`·Next.js 버전에서는 읽지 못할 수 있습니다.
+
+   ```sh
+   rustup target add wasm32-wasip1
+   pnpm build:swc   # patty 저장소에서 → packages/swc/target/wasm32-wasip1/release/patty_swc.wasm
+   ```
+
+   ```json
+   { "jsc": { "experimental": { "plugins": [["/path/to/patty/packages/swc/target/wasm32-wasip1/release/patty_swc.wasm", {}]] } } }
+   ```
+
+   SWC 플러그인에는 TypeScript 타입 검사기가 없습니다. 같은 파일의 리터럴 `const`·`enum` 멤버는 알고, 나머지 동적 값은 실행 때 확인합니다(원시값이면 `Object.is`, 아니면 `@patty/runtime`). 빌드 끝 요약은 없고, SWC 는 모든 파일을 플러그인에 넘깁니다(파일당 약 0.5ms 더 듦).
+
+6. 빌드하면 `patty: match N개 컴파일, …` 요약이 나옵니다. 빌드 에러(`PATTY001`~`006`)가 나면 메시지대로 고치거나 그 match 앞에 `// patty-ignore` 를 답니다. 동적 패턴이 있으면 타입 검사를 위해 `tsconfig.json` 이 필요합니다.
 
 되돌리려면 설정에서 플러그인만 빼면 됩니다. 소스는 바꾸지 않습니다.
 
 ## 상태
 
-M3 까지 됐습니다. ts-pattern 자체 테스트 스위트를 patty 로 컴파일해 446/446 통과합니다(두 프런트엔드). 아직 npm 에 올리지 않았습니다.
+M3 와 SWC 플러그인까지 됐습니다. ts-pattern 자체 테스트 스위트를 patty 로 컴파일해 446/446 통과합니다(oxc·Babel·SWC 세 프런트엔드). 아직 npm 에 올리지 않았습니다.
 
 | 패키지 | 내용 |
 |---|---|
@@ -90,6 +103,7 @@ M3 까지 됐습니다. ts-pattern 자체 테스트 스위트를 patty 로 컴�
 | `@patty/types` | TypeScript 타입 검사기로 동적 패턴의 값 종류를 답함 |
 | `@patty/oxc` | [oxc-parser](https://github.com/oxc-project/oxc) 프런트엔드(기본). 원본 텍스트에 편집을 이어 붙이고 소스맵을 냄 |
 | `@patty/babel` | Babel 플러그인 |
+| `packages/swc` | SWC Wasm 플러그인(코어의 Rust 이식) |
 | `@patty/unplugin` | Vite·Rollup·Rolldown·esbuild·webpack·Rspack 연결 |
 | `@patty/runtime` | 빌드 때 모양을 모르는 패턴 조각만 맞추는 런타임 도우미(ts-pattern matchPattern 이식, MIT) |
 | `@patty/conformance` | ts-pattern 테스트 스위트를 patty 로 돌려 비교 |
@@ -102,7 +116,8 @@ M3 까지 됐습니다. ts-pattern 자체 테스트 스위트를 patty 로 컴�
 
 ```sh
 pnpm install
-pnpm test        # 단위·차등 테스트(퍼징 300회)
+pnpm build:swc   # SWC Wasm 플러그인 빌드(Rust wasm32-wasip1 대상 필요)
+pnpm test        # SWC 플러그인을 빌드한 뒤 단위·차등 테스트(프런트엔드마다 퍼징 300회)
 pnpm fuzz        # 퍼징 5000회
 pnpm conformance # ts-pattern 테스트 스위트 비교(고정한 커밋을 받아 해시를 확인한 뒤 실행)
 pnpm typecheck

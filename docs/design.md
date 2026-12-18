@@ -63,6 +63,10 @@ Node 의 reducer·fsm 은 두 번 더 돌려 ±5% 안에서 같은 순서가 나
 | oxc 프런트엔드(기본) | 0.78ms |
 | Babel 프런트엔드 | 1.55ms |
 | 참고: Babel 파싱·출력만(patty 없이) | 0.86ms |
+| SWC Wasm 플러그인 | 0.65ms |
+| 참고: SWC 타입 제거·출력만(플러그인 없이) | 0.14ms |
+
+SWC 는 ts-pattern 을 쓰지 않는 파일도 AST 를 Wasm 플러그인에 넘기므로 그 비용(파일당 약 0.5ms)이 모든 파일에 듭니다. 플러그인은 1.8MB 입니다.
 
 동적 패턴을 처음 만나면 [TypeScript](https://github.com/microsoft/TypeScript) 언어 서비스를 띄웁니다. 첫 질문은 약 280ms, 그 뒤 파일이 바뀐 다음 다시 묻는 데는 약 10ms 입니다(bench 프로젝트 기준). 동적 패턴이 없는 빌드는 이 비용을 내지 않습니다.
 
@@ -138,7 +142,16 @@ Node 의 reducer·fsm 은 두 번 더 돌려 ±5% 안에서 같은 순서가 나
    3. `iife`: 임시 변수를 둘 함수 본문이 없을 때(매개변수 기본값, 클래스 필드).
 5. **진단**: 컴파일하지 못한 곳은 빌드 에러로 냅니다(4절).
 
-### 2-3. 런타임 의존
+### 2-3. SWC 프런트엔드(Rust)
+
+SWC 플러그인은 Rust 로 만든 Wasm 만 돌릴 수 있어 코어를 Rust 로 옮겼습니다(`packages/swc/src/core`, 같은 알고리즘·같은 문자열 출력).
+두 코어가 어긋나지 않는지는 같은 종단 시험·퍼징·ts-pattern 테스트로 함께 확인합니다.
+
+- 타입 정보 없음: Wasm 안에 TypeScript 검사기가 없습니다. 같은 파일의 리터럴 `const`·`enum` 멤버만 값 종류를 알고, 나머지 동적 값은 실행 때 원시값인지 봐서(`Object.is`) 아니면 `@patty/runtime` 으로 맞춥니다. `.with(p, x, h)` 의 `x` 가 가드인지 패턴인지 모르면 ts-pattern 처럼 실행 때 `typeof x === 'function'` 으로 가립니다.
+- 식별자 문맥: SWC 는 식별자를 이름과 문맥(ctxt)으로 구별하고 끝에 hygiene 이 충돌을 풉니다. 생성 임시 변수는 따로 만든 문맥, 생성 코드의 전역 참조는 unresolved 문맥, 원본 조각·핸들러 매개변수는 원래 문맥을 지킵니다. 그래서 const 패턴을 변수가 가려진 자리로 옮겨도 안전합니다(Babel·oxc 는 그런 자리에서 펼치지 않음).
+- 버전: `@swc/core` 1.16.31 과 같은 커밋의 `swc_core` 87.0.1 로 빌드합니다. SWC Wasm 플러그인은 하위 호환이 없어 다른 호스트 버전에서는 읽지 못할 수 있습니다.
+
+### 2-4. 런타임 의존
 
 컴파일된 코드는 `.exhaustive()` 실패 때 ts-pattern 의 `NonExhaustiveError` 를 던집니다. `instanceof` 를 쓰는 기존 코드가 깨지지 않게 하려는 것입니다.
 그래서 컴파일 뒤에도 `import { NonExhaustiveError } from 'ts-pattern'` 하나가 남습니다(트리 셰이킹 뒤 크기는 M1 에서 잽니다). 모든 `match` 를 풀면 나머지 import 는 지웁니다.
@@ -247,7 +260,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | M1 (끝남) | 코어: 정규화·의미 IR·`stmt` 출력, Babel 프런트엔드, `@patty/types`(타입 사실 제공자), 핵심 패턴(리터럴, 객체·튜플, P._/string/number/boolean/bigint/symbol/nullish/nonNullable, 문자열·숫자·bigint 가드 사슬, union/intersection/not/when/optional/shape/instanceOf/select, `P.array`), `patty-ignore` | 차등 테스트·퍼징 통과, `bench` 의 `stmt` 이상 |
 | M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@patty/unplugin`([Vite](https://github.com/vitejs/vite)·[Rollup](https://github.com/rollup/rollup)·[esbuild](https://github.com/evanw/esbuild)·[webpack](https://github.com/webpack/webpack)·[Rspack](https://github.com/web-infra-dev/rspack)), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
 | M3 (끝남) | `P.set`·`P.map`·`P.record`, 가변 튜플, `isMatching`, `Pattern` 별칭, 종결 없는 문장 사슬, 심볼 키, 함수가 든 const 패턴, 런타임 값 패턴(`@patty/runtime`) | ts-pattern 테스트 스위트 446/446(두 프런트엔드) |
-| M4 | 실사용 코퍼스, SWC 프런트엔드 | 코퍼스 에러율 목표 달성 |
+| M4 (진행 중) | SWC 프런트엔드(끝남: 코어를 Rust 로 옮긴 Wasm 플러그인, ts-pattern 테스트 446/446), npm 배포 준비. 외부 저장소 코퍼스 측정은 하지 않기로 함 | 세 프런트엔드 적합성·퍼징 통과 |
 
 ---
 

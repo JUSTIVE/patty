@@ -76,13 +76,26 @@ patty is not on npm yet, so check out this repository and link its packages. [No
    export default { plugins: [patty], presets: ['@babel/preset-typescript'] };
    ```
 
-5. The build prints a `patty: match N개 컴파일, …` summary. On a build error (`PATTY001`–`006`), fix the code as the message suggests or put `// patty-ignore` before that match. Dynamic patterns need a `tsconfig.json` for type checking.
+5. **SWC** (`@swc/core`, `.swcrc`): build the Wasm plugin and add it to `jsc.experimental.plugins`. It is built with `swc_core` 87.0.1, the version `@swc/core` 1.16.31 uses; SWC Wasm plugins only run on a host with a compatible `swc_core`, so other `@swc/core` or Next.js versions may refuse to load it.
+
+   ```sh
+   rustup target add wasm32-wasip1
+   pnpm build:swc   # in the patty checkout → packages/swc/target/wasm32-wasip1/release/patty_swc.wasm
+   ```
+
+   ```json
+   { "jsc": { "experimental": { "plugins": [["/path/to/patty/packages/swc/target/wasm32-wasip1/release/patty_swc.wasm", {}]] } } }
+   ```
+
+   The SWC plugin has no TypeScript type checker. Literal `const`s and `enum` members in the same file are known; other dynamic values are checked at run time (primitive → `Object.is`, otherwise `@patty/runtime`). It prints no build summary, and SWC passes every file through the plugin (about +0.5 ms per file).
+
+6. The build prints a `patty: match N개 컴파일, …` summary. On a build error (`PATTY001`–`006`), fix the code as the message suggests or put `// patty-ignore` before that match. Dynamic patterns need a `tsconfig.json` for type checking.
 
 To undo, remove the plugin from your config. patty never changes your source files.
 
 ## Status
 
-Milestones M1–M3 are done. patty compiles ts-pattern's own test suite and passes 446/446 tests with both frontends. Not yet published to npm.
+Milestones M1–M3 and the SWC plugin are done. patty compiles ts-pattern's own test suite and passes 446/446 tests with all three frontends (oxc, Babel, SWC). Not yet published to npm.
 
 | Package | Purpose |
 |---|---|
@@ -90,6 +103,7 @@ Milestones M1–M3 are done. patty compiles ts-pattern's own test suite and pass
 | `@patty/types` | Uses the TypeScript type checker to tell what kind of value a dynamic pattern is |
 | `@patty/oxc` | [oxc-parser](https://github.com/oxc-project/oxc) frontend (default). Edits the original text and emits source maps |
 | `@patty/babel` | Babel plugin |
+| `packages/swc` | SWC Wasm plugin (Rust port of the core) |
 | `@patty/unplugin` | Integration for Vite, Rollup, Rolldown, esbuild, webpack and Rspack |
 | `@patty/runtime` | Runtime helper that matches only the pattern fragments whose shape is unknown at build time (port of ts-pattern's `matchPattern`, MIT) |
 | `@patty/conformance` | Runs ts-pattern's test suite through patty and compares the results |
@@ -106,7 +120,8 @@ The output behaves exactly like ts-pattern, including corner cases such as `Obje
 
 ```sh
 pnpm install
-pnpm test        # unit and differential tests (300 fuzz runs)
+pnpm build:swc   # build the SWC Wasm plugin (needs the wasm32-wasip1 Rust target)
+pnpm test        # builds the SWC plugin, then unit and differential tests (300 fuzz runs per frontend)
 pnpm fuzz        # 5000 fuzz runs
 pnpm conformance # compare against ts-pattern's test suite (fetches a pinned commit and checks its hash before running)
 pnpm typecheck

@@ -5,6 +5,7 @@
 import { transformSync } from '@babel/core';
 import patty from '@patty/babel';
 import { transform } from '@patty/oxc';
+import { transformSync as swcTransform } from '@swc/core';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,3 +24,7 @@ time('babel', (file, code) =>
   transformSync(code, { filename: file, babelrc: false, configFile: false, plugins: [[patty, {}]], parserOpts: { plugins: ['typescript'] } }));
 time('babel(patty 없이 파싱·출력만)', (file, code) =>
   transformSync(code, { filename: file, babelrc: false, configFile: false, parserOpts: { plugins: ['typescript'] } }));
+const WASM = join(import.meta.dirname, '..', '..', 'packages', 'swc', 'target', 'wasm32-wasip1', 'release', 'patty_swc.wasm');
+const swcOpts = (plugins: [string, object][]) => ({ jsc: { parser: { syntax: 'typescript' as const }, target: 'es2022' as const, experimental: { plugins } } });
+time('swc(Wasm 플러그인)', (file, code) => swcTransform(code, { filename: file, ...swcOpts([[WASM, {}]]) }));
+time('swc(플러그인 없이 타입 제거·출력만)', (file, code) => swcTransform(code, { filename: file, ...swcOpts([]) }));

@@ -35,6 +35,9 @@ importers:
       '@patty/types':
         specifier: workspace:*
         version: link:../packages/types
+      '@swc/core':
+        specifier: 1.16.31
+        version: 1.16.31
       mitata:
         specifier: 1.0.34
         version: 1.0.34
