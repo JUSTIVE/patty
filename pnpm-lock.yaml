@@ -71,6 +71,30 @@ importers:
         specifier: 5.9.2
         version: 5.9.2
 
+  packages/testkit:
+    dependencies:
+      '@babel/core':
+        specifier: 8.1.8
+        version: 8.1.8
+      '@babel/plugin-transform-modules-commonjs':
+        specifier: 8.1.5
+        version: 8.1.5(@babel/core@8.1.8)
+      '@babel/preset-typescript':
+        specifier: 8.1.8
+        version: 8.1.8(@babel/core@8.1.8)
+      '@patty/babel':
+        specifier: workspace:*
+        version: link:../babel
+      '@patty/types':
+        specifier: workspace:*
+        version: link:../types
+      fast-check:
+        specifier: 5.0.1
+        version: 5.0.1
+      ts-pattern:
+        specifier: 5.9.2
+        version: 5.9.2
+
   packages/types:
     dependencies:
       '@patty/core':

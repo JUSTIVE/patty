@@ -1,0 +1,16 @@
+{
+  "name": "@patty/testkit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "vitest run" },
+  "dependencies": {
+    "@babel/core": "8.1.8",
+    "@babel/plugin-transform-modules-commonjs": "8.1.5",
+    "@babel/preset-typescript": "8.1.8",
+    "@patty/babel": "workspace:*",
+    "@patty/types": "workspace:*",
+    "fast-check": "5.0.1",
+    "ts-pattern": "5.9.2"
+  }
+}
