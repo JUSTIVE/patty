@@ -1,0 +1,16 @@
+{
+  "name": "@patty/oxc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "vitest run" },
+  "dependencies": {
+    "@patty/core": "workspace:*",
+    "@patty/types": "workspace:*",
+    "@typescript-eslint/scope-manager": "8.76.0",
+    "magic-string": "1.5.1",
+    "oxc-parser": "0.163.0"
+  },
+  "devDependencies": { "ts-pattern": "5.9.2" }
+}

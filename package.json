@@ -6,7 +6,7 @@
   "scripts": {
     "test": "pnpm -r --if-present test",
     "bench": "pnpm --filter @patty/bench bench",
-    "typecheck": "tsc -p bench && tsc -p packages/core && tsc -p packages/types && tsc -p packages/babel && tsc -p packages/testkit",
+    "typecheck": "tsc -p bench && tsc -p packages/core && tsc -p packages/types && tsc -p packages/babel && tsc -p packages/oxc && tsc -p packages/testkit",
     "fuzz": "FUZZ_RUNS=5000 pnpm --filter @patty/testkit test"
   },
   "devDependencies": {

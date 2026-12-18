@@ -565,7 +565,11 @@ function inStatementList(decl: NodePath): boolean {
  */
 function tempAnchor(terminal: NodePath): { kind: 'stmt'; path: NodePath } | { kind: 'arrow'; path: NodePath<t.ArrowFunctionExpression> } | null {
   const fn = terminal.getFunctionParent();
-  const stmt = terminal.getStatementParent();
+  let stmt = terminal.getStatementParent();
+  // for 머리의 변수 선언·export 안 선언처럼 앞에 문장을 넣을 수 없는 자리는 바깥 문장으로 올라갑니다.
+  while (stmt && stmt.listKey === undefined && !['body', 'consequent', 'alternate'].includes(String(stmt.key))) {
+    stmt = stmt.parentPath?.getStatementParent() ?? null;
+  }
   if (stmt && stmt.getFunctionParent() === fn && (!fn || fn.isAncestor(stmt))) {
     let anchor: NodePath = stmt;
     while (anchor.parentPath?.isLabeledStatement()) anchor = anchor.parentPath;

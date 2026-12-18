@@ -1,56 +1,11 @@
 /**
  * 무작위 패턴·무작위 입력 차등 퍼징입니다.
- * 패턴과 핸들러로 match 소스를 만들고, patty 로 컴파일한 것과 ts-pattern 런타임 결과를 비교합니다.
+ * 패턴과 핸들러로 match 소스를 만들고, 각 프런트엔드(Babel·oxc)로 컴파일한 것과 ts-pattern 런타임 결과를 비교합니다.
  * 핸들러는 [갈래 번호, 선택, 선택 === 입력] 을 돌려 선택 값·키 순서·누출까지 드러냅니다.
  */
-import { transformSync } from '@babel/core';
-import modulesCommonjs from '@babel/plugin-transform-modules-commonjs';
-import presetTypescript from '@babel/preset-typescript';
-import patty from '@patty/babel';
-import { createTypeProvider } from '@patty/types';
 import * as fc from 'fast-check';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-
-const require_ = createRequire(import.meta.url);
-const FILE = join(import.meta.dirname, 'fuzz-case.ts');
-
-function build(source: string, withPatty: boolean): Record<string, any> {
-  const typeProvider = createTypeProvider({ files: { [FILE]: source } });
-  const code = transformSync(source, {
-    filename: FILE, babelrc: false, configFile: false,
-    plugins: [...(withPatty ? [[patty, { typeProvider }] as [typeof patty, object]] : []), modulesCommonjs],
-    presets: [presetTypescript],
-  })!.code!;
-  const module = { exports: {} as Record<string, any> };
-  new Function('require', 'module', 'exports', code)(require_, module, module.exports);
-  return module.exports;
-}
-
-function show(v: unknown): string {
-  const seen = new WeakSet();
-  return JSON.stringify(v, (_k, x) => {
-    if (x === undefined) return '<undefined>';
-    if (typeof x === 'number' && (Object.is(x, -0) || Number.isNaN(x))) return Object.is(x, -0) ? '<-0>' : '<NaN>';
-    if (typeof x === 'bigint') return `${x}n`;
-    if (typeof x === 'function') return `<fn ${Object.keys(x).join(',')}>`;
-    if (x && typeof x === 'object') {
-      if (seen.has(x)) return '<cycle>';
-      seen.add(x);
-      if (!Array.isArray(x) && Object.getPrototypeOf(x) !== Object.prototype) return { '<proto>': Object.getPrototypeOf(x), ...x };
-    }
-    return x;
-  });
-}
-
-function outcome(f: () => unknown): string {
-  try {
-    return 'ok ' + show(f());
-  } catch (e: any) {
-    return `throw ${e?.constructor?.name}: ${e?.message}`;
-  }
-}
+import { describe, it } from 'vitest';
+import { compile, FRONTENDS, load, outcome, show } from '../src/index.ts';
 
 // ── 값 생성 ─────────────────────────────────────────────────────
 
@@ -136,20 +91,20 @@ const source = fc.record({
 });
 
 describe('차등 퍼징', () => {
-  it('무작위 패턴·입력에서 ts-pattern 과 결과가 같습니다', () => {
+  it.each(FRONTENDS)('%s: 무작위 패턴·입력에서 ts-pattern 과 결과가 같습니다', (frontend) => {
     fc.assert(
       fc.property(source, fc.array(value, { minLength: 30, maxLength: 30 }), (src, inputs) => {
         // `as any` 는 ts-pattern 타입 검사를 피하려는 것이라, 컴파일 대상 소스에서는 뺍니다.
         const plain = src.replace('(match(x) as any)', 'match(x)');
-        const ours = build(plain, true).f;
-        const ref = build(plain, false).f;
+        const ours = load(compile(frontend, plain)).f;
+        const ref = load(compile('none', plain)).f;
         for (const x of inputs) {
           const a = outcome(() => ours(x));
           const b = outcome(() => ref(x));
-          if (a !== b) throw new Error(`불일치\n소스: ${plain}\n입력: ${show(x)}\npatty: ${a}\nts-pattern: ${b}`);
+          if (a !== b) throw new Error(`불일치(${frontend})\n소스: ${plain}\n입력: ${show(x)}\npatty: ${a}\nts-pattern: ${b}`);
         }
       }),
       { numRuns: Number(process.env.FUZZ_RUNS ?? 300), seed: process.env.FUZZ_SEED ? Number(process.env.FUZZ_SEED) : undefined },
     );
-  }, 120_000);
+  }, 300_000);
 });
