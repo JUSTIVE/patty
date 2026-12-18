@@ -487,6 +487,13 @@ class Gen {
         i++;
         continue;
       }
+      // 같은 순수 식을 리터럴과 === 로 비교하는 갈래가 셋 이상 이어지면 switch 로 냅니다(JavaScriptCore 에서 크게 빠르고 V8 에서 같음).
+      const sw = this.switchRun(arms, i, depth);
+      if (sw) {
+        out.push(sw.code);
+        i = sw.end;
+        continue;
+      }
       let j = i + 1;
       if (shareable(head)) while (j < arms.length && arms[j]!.evals.length === 0 && arms[j]!.parts[depth] === head) j++;
       if (j - i === 1) out.push(`if (${and(a.parts.slice(depth))}) {\n${a.body}\n}`);
@@ -494,6 +501,36 @@ class Gen {
       i = j;
     }
     return out;
+  }
+
+  /**
+   * arms[i..] 에서 `X === 리터럴` 조각으로 시작하는(같은 X) 갈래가 셋 이상 이어지면 switch 로 냅니다.
+   * 리터럴이 다른 갈래끼리는 서로 배타라 순서를 바꿔도 같고, 같은 리터럴 갈래는 한 case 안에서 원래 순서를 지킵니다.
+   * case 안에서 갈래가 모두 실패하면 break 로 switch 를 나가 다음 갈래로 이어집니다(평가 순서는 그대로).
+   */
+  private switchRun(arms: { parts: string[]; body: string; evals: string[] }[], i: number, depth: number): { code: string; end: number } | null {
+    if (depth === 0 && arms[i]!.evals.length) return null;
+    const lead = (k: number) => (arms[k]?.parts[depth] === undefined ? null : caseOf(arms[k]!.parts[depth]!));
+    const first = lead(i);
+    if (!first) return null;
+    let j = i;
+    while (j < arms.length && (j === i || arms[j]!.evals.length === 0) && lead(j)?.subject === first.subject) j++;
+    if (j - i < 3) return null;
+    // 값마다 그 값에 맞는 갈래(원래 순서)를 모읍니다. 갈래 목록이 같은 값끼리는 case 라벨을 이어 붙여 본문을 한 번만 냅니다.
+    const byValue = new Map<string, number[]>();
+    for (let k = i; k < j; k++) for (const v of lead(k)!.values) byValue.set(v, [...(byValue.get(v) ?? []), k]);
+    const groups = new Map<string, { values: string[]; arms: number[] }>();
+    for (const [v, ks] of byValue) {
+      const key = ks.join(',');
+      const g = groups.get(key) ?? { values: [], arms: ks };
+      g.values.push(v);
+      groups.set(key, g);
+    }
+    const body = [...groups.values()].map((g) => {
+      const inner = this.emitArms(g.arms.map((k) => ({ ...arms[k]!, evals: [] })), depth + 1).join('\n');
+      return `${g.values.map((v) => `case ${v}:`).join(' ')} {\n${inner}\nbreak;\n}`;
+    });
+    return { code: `switch (${first.subject}) {\n${body.join('\n')}\n}`, end: j };
   }
 
   /** 맨 위 조건을 && 로 이을 조각 목록으로 냅니다(공통 접두 묶기에 씀). */
@@ -980,6 +1017,23 @@ function commit(sink: Sink, keys: string[], local: Map<string, string>): string 
   return ws.length ? `(${ws.join(', ')}, true)` : 'true';
 }
 
+/**
+ * `X === 리터럴` 또는 `X === a || X === b …`(X 는 부작용 없는 읽기) 조각이면 switch 의 대상·case 값들입니다.
+ * 0·NaN 은 Object.is 로 비교하므로 여기 오지 않습니다. switch 의 비교는 === 와 같습니다.
+ */
+function caseOf(part: string): { subject: string; values: string[] } | null {
+  const alts = part.split(' || ').map((x) => x.replace(/^\((.*)\)$/, '$1'));
+  let subject: string | undefined;
+  const values: string[] = [];
+  for (const alt of alts) {
+    const m = /^([\w$.]+) === ("[^"\\]*"|-?\d+(\.\d+)?|true|false|null|void 0)$/.exec(alt);
+    if (!m || (subject !== undefined && m[1] !== subject)) return null;
+    subject = m[1];
+    values.push(m[2]!);
+  }
+  return subject === undefined ? null : { subject, values };
+}
+
 /** 부작용·대입·호출이 없는 검사만 갈래끼리 나눠 씁니다. */
 function shareable(part: string): boolean {
   return /^typeof [\w$.]+ === "object" && [\w$.]+ !== null$/.test(part) || /^[\w$.]+ === ("[^"\\]*"|-?\d+(\.\d+)?|true|false|null|void 0)$/.test(part) || /^"[^"\\]*" in [\w$.]+$/.test(part);
@@ -1038,6 +1092,9 @@ function singleUse(p: Pat): boolean {
       return !(typeof p.v === 'number' && Number.isNaN(p.v));
     case 'select':
       return p.p === null;
+    // 리터럴만의 P.union 은 값을 몇 번 읽어도 되므로(가정 A1) 임시 변수 없이 `X === a || X === b` 로 냅니다(switch case 로 접힘).
+    case 'or':
+      return p.ps.every((q) => q.t === 'lit' && singleUse(q));
     default:
       return false;
   }

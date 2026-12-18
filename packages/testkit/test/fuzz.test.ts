@@ -95,8 +95,23 @@ const POSITIONS = {
   assign: (m: string) => `export function f(x: any) { const r = ${m}; return r; }`,
 };
 
+// 판별 유니온 모양: 같은 키(type)를 리터럴과 비교하는 갈래가 이어지게 해 switch 출력을 겪게 합니다(같은 리터럴 반복 포함).
+const discArm = fc.tuple(
+  fc.constantFrom('"a"', '"b"', '"Ann"', '1', '2', 'true', 'null'),
+  fc.option(fc.tuple(fc.constantFrom('a', 'b', '0'), pattern), { nil: undefined }),
+  fc.boolean(),
+).map(([lit, extra, guard]) => ({
+  patterns: [`{ type: ${lit}${extra ? `, ${extra[0]}: ${extra[1]}` : ''} }`],
+  guard,
+}));
+type ArmSpec = { patterns: string[]; guard: boolean };
+const armList: fc.Arbitrary<ArmSpec[]> = fc.oneof(
+  { weight: 3, arbitrary: fc.array(arm as fc.Arbitrary<ArmSpec>, { minLength: 1, maxLength: 4 }) },
+  { weight: 2, arbitrary: fc.tuple(fc.array(arm as fc.Arbitrary<ArmSpec>, { maxLength: 1 }), fc.array(discArm, { minLength: 3, maxLength: 6 }), fc.array(arm as fc.Arbitrary<ArmSpec>, { maxLength: 1 })).map(([a, d, b]) => [...a, ...d, ...b]) },
+);
+
 const source = fc.record({
-  arms: fc.array(arm, { minLength: 1, maxLength: 4 }),
+  arms: armList,
   exhaustive: fc.boolean(),
   position: fc.constantFrom(...(Object.keys(POSITIONS) as (keyof typeof POSITIONS)[])),
 }).map(({ arms, exhaustive, position }) => {

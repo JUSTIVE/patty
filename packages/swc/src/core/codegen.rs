@@ -743,6 +743,12 @@ impl<'a> Gen<'a> {
                 i += 1;
                 continue;
             };
+            // 같은 순수 식을 리터럴과 === 로 비교하는 갈래가 셋 이상 이어지면 switch(TS 코어와 같음).
+            if let Some((code, end)) = self.switch_run(arms, i, depth) {
+                out.push(code);
+                i = end;
+                continue;
+            }
             let mut j = i + 1;
             if shareable(head) {
                 while j < arms.len() && arms[j].evals.is_empty() && arms[j].parts.get(depth) == Some(head) {
@@ -758,6 +764,46 @@ impl<'a> Gen<'a> {
             i = j;
         }
         out
+    }
+
+    fn switch_run(&mut self, arms: &[ArmOut], i: usize, depth: usize) -> Option<(String, usize)> {
+        if depth == 0 && !arms[i].evals.is_empty() {
+            return None;
+        }
+        let lead = |k: usize| arms.get(k).and_then(|a| a.parts.get(depth)).and_then(|p| case_of(p));
+        let (subject, _) = lead(i)?;
+        let mut j = i;
+        while j < arms.len() && (j == i || arms[j].evals.is_empty()) && lead(j).map(|(s, _)| s == subject).unwrap_or(false) {
+            j += 1;
+        }
+        if j - i < 3 {
+            return None;
+        }
+        // 값마다 그 값에 맞는 갈래(원래 순서)를 모으고, 갈래 목록이 같은 값끼리 case 라벨을 이어 붙입니다(TS 와 같음).
+        let mut by_value: Vec<(String, Vec<usize>)> = Vec::new();
+        for k in i..j {
+            for v in lead(k).unwrap().1 {
+                match by_value.iter_mut().find(|(x, _)| *x == v) {
+                    Some((_, ks)) => ks.push(k),
+                    None => by_value.push((v, vec![k])),
+                }
+            }
+        }
+        let mut groups: Vec<(Vec<String>, Vec<usize>)> = Vec::new();
+        for (v, ks) in by_value {
+            match groups.iter_mut().find(|(_, g)| *g == ks) {
+                Some((vs, _)) => vs.push(v),
+                None => groups.push((vec![v], ks)),
+            }
+        }
+        let mut body = Vec::new();
+        for (values, ks) in &groups {
+            let list: Vec<ArmOut> = ks.iter().map(|k| ArmOut { parts: arms[*k].parts.clone(), body: arms[*k].body.clone(), evals: vec![] }).collect();
+            let inner = self.emit_arms(&list, depth + 1).join("\n");
+            let labels = values.iter().map(|v| format!("case {v}:")).collect::<Vec<_>>().join(" ");
+            body.push(format!("{labels} {{\n{inner}\nbreak;\n}}"));
+        }
+        Some((format!("switch ({subject}) {{\n{}\n}}", body.join("\n")), j))
     }
 
     fn parts(&mut self, p: &Pat, v: &V, sink: &Sink) -> R<Vec<String>> {
@@ -1443,6 +1489,30 @@ fn arm_handler(arm: &Arm) -> &Syn {
     }
 }
 
+/// `X === 리터럴` 또는 `X === a || X === b …` 조각이면 (대상, case 값들) 입니다(TS 의 caseOf 와 같은 판정).
+fn case_of(part: &str) -> Option<(String, Vec<String>)> {
+    let mut subject: Option<String> = None;
+    let mut values = Vec::new();
+    for alt in part.split(" || ") {
+        let alt = if alt.starts_with('(') && alt.ends_with(')') && alt.len() >= 2 { &alt[1..alt.len() - 1] } else { alt };
+        let (a, b) = alt.split_once(" === ")?;
+        let word = !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '.');
+        let lit = (b.starts_with('"') && b.ends_with('"') && b.len() >= 2 && !b[1..b.len() - 1].contains(['"', '\\']))
+            || ["true", "false", "null", "void 0"].contains(&b)
+            || {
+                let n = b.strip_prefix('-').unwrap_or(b);
+                let (int, frac) = n.split_once('.').map(|(x, y)| (x, Some(y))).unwrap_or((n, None));
+                !int.is_empty() && int.chars().all(|c| c.is_ascii_digit()) && frac.map(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit())).unwrap_or(true)
+            };
+        if !word || !lit || subject.as_deref().map(|s| s != a).unwrap_or(false) {
+            return None;
+        }
+        subject = Some(a.to_string());
+        values.push(b.to_string());
+    }
+    Some((subject?, values))
+}
+
 /// 부작용·대입·호출이 없는 검사만 갈래끼리 나눠 씁니다(TS 의 정규식과 같은 판정).
 fn shareable(part: &str) -> bool {
     let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '.');
@@ -1524,6 +1594,8 @@ fn single_use(p: &Pat) -> bool {
         Pat::Lit(LitV::Num(n)) => !n.is_nan(),
         Pat::Lit(_) => true,
         Pat::Select(_, q) => q.is_none(),
+        // 리터럴만의 P.union: 임시 변수 없이 `X === a || X === b` 로 냅니다(switch case 로 접힘).
+        Pat::Or(ps) => ps.iter().all(|q| matches!(q, Pat::Lit(_)) && single_use(q)),
         _ => false,
     }
 }
