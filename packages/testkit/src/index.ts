@@ -60,6 +60,8 @@ export function show(v: unknown): string {
     if (x && typeof x === 'object') {
       if (seen.has(x)) return '<cycle>';
       seen.add(x);
+      if (x instanceof Set) return { '<set>': [...x] };
+      if (x instanceof Map) return { '<map>': [...x] };
       if (!Array.isArray(x) && Object.getPrototypeOf(x) !== Object.prototype) return { '<proto>': Object.getPrototypeOf(x), ...x };
     }
     return x;

@@ -7,7 +7,7 @@
  * - 이 컴파일러는 "실패하면 갈래 전체가 실패하는 자리"(final)에서는 옮기는 단계를 생략하고 바로 씁니다. 실패한 갈래의 값은 읽히지 않기 때문입니다.
  */
 import { PattyError } from './diagnostics.ts';
-import { ANON, type Arg, normalizePattern, type Pat, type Ref, rejectsUndefined, selectionKeys } from './pattern.ts';
+import { ANON, type Arg, dynamicKeys, normalizePattern, type Pat, type Ref, rejectsUndefined, selectionKeys, writeKeys } from './pattern.ts';
 import { type Arm, bodyName, type FnFacts, holeName, type HoleId, type MatchSite, type Param, type Syn } from './syntax.ts';
 
 export interface CompileOptions {
@@ -56,6 +56,11 @@ interface Sink {
   final: boolean;
   /** 키에 값을 쓰는 식(콤마 식 조각)입니다. null 이면 버립니다. */
   write(key: string, value: string): string | null;
+  /**
+   * 키 순서가 중요한 저장소(선택 객체)면, 지역 선택 객체 obj 의 키를 쓴 순서대로 옮기는 식을 냅니다.
+   * 없으면 commitObj 가 키마다 있는지 보고 write 로 옮깁니다(순서 무관한 저장소).
+   */
+  merge?(obj: string): string;
 }
 
 const DISCARD: Sink = { final: true, write: () => null };
@@ -100,6 +105,7 @@ class Gen {
   private label?: string;
   /** 갈래별(마지막은 종결)로 평가해야 하는 부작용 있는 인자 대입문입니다. */
   private evals: string[][] = [];
+  private helpers = new Map<string, string>();
 
   private site: MatchSite;
   private opts: CompileOptions;
@@ -353,9 +359,9 @@ class Gen {
     const pats = arm.patterns.map((p) => normalizePattern(p, arm.loc));
     let parts: string[];
     let sel: HArg | null;
-    if (pats.length === 1) {
+    if (pats.length === 1 && !dynamicKeys(pats[0]!)) {
       const p = pats[0]!;
-      const keys = selectionKeys(p);
+      const keys = writeKeys(p);
       if (keys.length === 0) {
         parts = this.parts(p, input, DISCARD);
         sel = null;
@@ -375,15 +381,18 @@ class Gen {
           : { code: () => `{ ${keys.map((k) => `${JSON.stringify(k)}: ${exprs.get(k)}`).join(', ')} }`, vars: exprs };
       }
     } else if (pats.every((p) => selectionKeys(p).length === 0)) {
+      // (선택이 없는 여러 패턴)
       parts = [pats.map((p) => paren(this.cond(p, input, DISCARD))).join(' || ')];
       sel = null;
     } else {
-      // 여러 패턴 with: 실패한 패턴이 쓴 선택이 남고, 키 순서도 실행 순서를 따르므로 객체에 바로 씁니다.
+      // 여러 패턴 with, 또는 set·map·record 처럼 키가 있을지가 실행에 따라 달라지는 패턴:
+      // 실패한 패턴이 쓴 선택이 남고, 키 순서·있음 여부도 실행을 따르므로 객체에 바로 씁니다.
       const o = this.tmp('sels');
       const h = this.tmp('hasSel');
       const sink: Sink = {
         final: false,
         write: (k, v) => `${access(o, k)} = ${v}, ${h} = true`,
+        merge: (l) => `${h} = ${this.helper('merge')}(${o}, ${l}) || ${h}`,
       };
       parts = [`(${o} = {}, ${h} = false, ${pats.map((p) => paren(this.cond(p, input, sink))).join(' || ')})`];
       sel = { code: () => `${h} ? (${JSON.stringify(ANON)} in ${o} ? ${o}[${JSON.stringify(ANON)}] : ${o}) : ${this.inputWhole()}` };
@@ -526,52 +535,170 @@ class Gen {
         return this.or(p.ps, selectionKeys(p), v, sink);
       case 'array':
         return this.array(p.p, v, sink);
+      case 'set':
+        return this.set(p.p, v, sink);
+      case 'map':
+        return this.map(p.kv, v, sink);
+      case 'record':
+        return this.record(p.k, p.v, v, sink);
+      case 'vtuple':
+        return this.vtuple(p, v, sink);
     }
   }
 
   /**
    * P.array(p): 모든 원소가 맞아야 합니다(ts-pattern 처럼 every 라 희소 배열의 빈 자리는 건너뜀).
-   * 선택은 원소마다 쓸 때마다 키별 배열에 쌓이고, 다 맞았을 때만 바깥에 배열로 옮깁니다. 빈 배열이면 키마다 [] 입니다.
+   * 선택은 쓸 때마다 키별 배열에 쌓고, 다 맞았을 때만 바깥에 옮깁니다. 빈 배열이면 키마다 [] 입니다.
    */
   private array(sub: Pat | null, v: V, sink: Sink): string {
     const isArr = `Array.isArray(${v.code})`;
     if (!sub) return isArr;
-    const keys = sink === DISCARD ? [] : selectionKeys(sub);
-    const local = new Map(keys.map((k) => [k, this.tmp('arr')]));
-    const init = keys.length ? `${keys.map((k) => `${local.get(k)} = []`).join(', ')}, ` : '';
-    const loop = this.hoistable(sub) ? this.arrayHelper(sub, v.code, keys, local) : this.arrayEvery(sub, v.code, keys, local);
-    return and([isArr, keys.length ? `(${init}${loop})` : loop, keys.length ? commit(sink, keys, local) : 'true']);
+    return and([isArr, this.loop('array', v.code, [sub], sink)]);
   }
 
-  /** 원소 패턴이 지역 값을 참조하지 않으면 모듈 최상위 함수로 루프를 냅니다(every 콜백보다 JavaScriptCore 에서 빠름). */
-  private arrayHelper(sub: Pat, arr: string, keys: string[], local: Map<string, string>): string {
-    const name = this.opts.fresh('isArrayOf');
-    const a = this.opts.fresh('a');
-    const i = this.opts.fresh('i');
-    const n = this.opts.fresh('n');
-    const e = this.opts.fresh('e');
-    const params = keys.map((k) => this.opts.fresh(`l_${safe(k)}`));
+  /** P.set(p): Set 이고 모든 원소가 맞아야 합니다. 빈 Set 이면 선택 키를 만들지 않습니다. */
+  private set(sub: Pat | null, v: V, sink: Sink): string {
+    const isSet = `${v.code} instanceof Set`;
+    if (!sub) return isSet;
+    return and([isSet, this.loop('set', v.code, [sub], sink)]);
+  }
+
+  /** P.map(k, v): Map 이고 모든 항목의 키·값이 맞아야 합니다. ts-pattern 처럼 키가 틀려도 값을 맞춰 봅니다. */
+  private map(kv: { k: Pat; v: Pat } | null, v: V, sink: Sink): string {
+    const isMap = `${v.code} instanceof Map`;
+    if (!kv) return isMap;
+    return and([isMap, this.loop('map', v.code, [kv.k, kv.v], sink)]);
+  }
+
+  /**
+   * P.record(k, v): 배열이 아닌 객체이고 모든 자기 키(심볼 포함)와 값이 맞아야 합니다.
+   * 숫자처럼 보이는 문자열 키는 숫자로도 맞춰 봅니다(숫자 → 원래 키 → 값 순서로 모두 평가).
+   */
+  private record(k: Pat, val: Pat, v: V, sink: Sink): string {
+    const isRec = `typeof ${v.code} === "object" && ${v.code} !== null && !Array.isArray(${v.code})`;
+    return and([isRec, this.loop('record', v.code, [k, val], sink)]);
+  }
+
+  /**
+   * 컬렉션의 모든 원소를 맞추는 루프입니다. 원소 패턴이 지역 값을 참조하지 않으면 모듈 최상위 함수로,
+   * 아니면 그 자리의 화살표 함수로 냅니다. 선택은 키별 배열(l_*)에 쌓고, 맞으면 바깥에 옮깁니다.
+   */
+  private loop(kind: 'array' | 'set' | 'map' | 'record', coll: string, subs: Pat[], sink: Sink): string {
+    const uniq = (xs: string[]) => xs.filter((k, i, a) => a.indexOf(k) === i);
+    // 비어 있지 않으면 첫 원소가 쓴 순서, 빈 배열이면 소스 순서(getSelectionKeys)로 키가 생깁니다.
+    const keys = sink === DISCARD ? [] : uniq(subs.flatMap((q) => writeKeys(q)));
+    const sourceKeys = sink === DISCARD ? [] : uniq(subs.flatMap((q) => selectionKeys(q)));
+    const hoist = subs.every((q) => this.hoistable(q));
+    // 원소마다 쓰는 키가 달라질 수 있으면(안에 set·map·record, 또는 순서가 갈리는 가변 튜플) ts-pattern 처럼
+    // 키별 배열을 담은 객체에 쓰고(처음 쓸 때 배열을 만듦), 쓴 순서대로 옮깁니다.
+    const ordered = keys.length > 0 && (subs.some(dynamicKeys) || sourceKeys.join('\0') !== keys.join('\0'));
+    if (ordered) return this.loopOrdered(kind, coll, subs, sink, hoist, sourceKeys);
+    const local = new Map(keys.map((k) => [k, this.tmp('arr')]));
+    const params = keys.map((k) => (hoist ? this.opts.fresh(`l_${safe(k)}`) : local.get(k)!));
     const sinkVars = new Map(keys.map((k, j) => [k, params[j]!]));
     const push: Sink = { final: false, write: (k, val) => `${sinkVars.get(k)}.push(${val})` };
-    // 원소 조건의 임시 변수는 도우미 함수 안에 둡니다.
+    const elemSink = keys.length ? push : DISCARD;
     const outer = this.lets;
-    this.lets = [];
-    const cond = this.cond(sub, { code: e }, keys.length ? push : DISCARD);
+    if (hoist) this.lets = [];
+    const a = this.opts.fresh('c');
+    const body = this.loopBody(kind, a, subs, elemSink);
     const inner = this.lets;
     this.lets = outer;
-    // every 와 같게: 길이는 처음에 한 번 읽고, 빈 자리(i in a 가 거짓)는 건너뜁니다.
-    this.hoisted.push(
-      `function ${name}(${[a, ...params].join(', ')}) {\n${inner.length ? `let ${inner.join(', ')};\n` : ''}` +
-        `for (let ${i} = 0, ${n} = ${a}.length; ${i} < ${n}; ${i}++) {\nif (!(${i} in ${a})) continue;\nconst ${e} = ${a}[${i}];\n` +
-        `if (!${paren(cond)}) return false;\n}\nreturn true;\n}`,
-    );
-    return `${name}(${[arr, ...keys.map((k) => local.get(k)!)].join(', ')})`;
+    let call: string;
+    if (hoist) {
+      const name = this.opts.fresh(`every_${kind}`);
+      this.hoisted.push(`function ${name}(${[a, ...params].join(', ')}) {\n${inner.length ? `let ${inner.join(', ')};\n` : ''}${body}\nreturn true;\n}`);
+      call = `${name}(${[coll, ...keys.map((k) => local.get(k)!)].join(', ')})`;
+    } else {
+      call = `((${a}) => {\n${body}\nreturn true;\n})(${coll})`;
+    }
+    if (!keys.length) return call;
+    const init = keys.map((k) => `${local.get(k)} = []`).join(', ');
+    // ts-pattern 은 키를 처음 쓸 때 배열을 만듭니다. 빈 배열 P.array 만 예외로 모든 키를 [] 로 둡니다.
+    const present = (k: string) => (kind === 'array' ? `(${coll}.length === 0 || ${local.get(k)}.length > 0)` : `${local.get(k)}.length > 0`);
+    const commitIn = (order: string[]) => {
+      const ws = order.map((k) => {
+        const w = sink.write(k, local.get(k)!);
+        return w === null ? null : `(${present(k)} && (${w}))`;
+      }).filter((x) => x !== null);
+      return ws.length ? `(${ws.join(', ')}, true)` : 'true';
+    };
+    const commit = commitIn(keys);
+    return `(${init}, ${call})${commit === 'true' ? '' : ` && ${commit}`}`;
   }
 
-  private arrayEvery(sub: Pat, arr: string, keys: string[], local: Map<string, string>): string {
+  private loopOrdered(kind: 'array' | 'set' | 'map' | 'record', coll: string, subs: Pat[], sink: Sink, hoist: boolean, sourceKeys: string[]): string {
+    const obj = this.tmp('sels');
+    const param = hoist ? this.opts.fresh('l') : obj;
+    const push: Sink = {
+      final: false,
+      write: (k, val) => `(${param}[${JSON.stringify(k)}] || (${param}[${JSON.stringify(k)}] = [])).push(${val})`,
+      merge: (l) => `${this.helper('push')}(${param}, ${l})`,
+    };
+    const outer = this.lets;
+    if (hoist) this.lets = [];
+    const a = this.opts.fresh('c');
+    const body = this.loopBody(kind, a, subs, push);
+    const inner = this.lets;
+    this.lets = outer;
+    let call: string;
+    if (hoist) {
+      const name = this.opts.fresh(`every_${kind}`);
+      this.hoisted.push(`function ${name}(${a}, ${param}) {\n${inner.length ? `let ${inner.join(', ')};\n` : ''}${body}\nreturn true;\n}`);
+      call = `${name}(${coll}, ${obj})`;
+    } else {
+      call = `((${a}) => {\n${body}\nreturn true;\n})(${coll})`;
+    }
+    // 빈 배열 P.array 만 모든 키를 소스 순서로 [] 로 둡니다.
+    const empty = `{ ${sourceKeys.map((k) => `${JSON.stringify(k)}: []`).join(', ')} }`;
+    const init = kind === 'array' ? `${obj} = ${coll}.length === 0 ? ${empty} : {}` : `${obj} = {}`;
+    return `(${init}, ${call}) && ${commitObj(sink, obj, writeKeys({ t: 'and', ps: subs }))}`;
+  }
+
+  private loopBody(kind: 'array' | 'set' | 'map' | 'record', a: string, subs: Pat[], sink: Sink): string {
     const e = this.opts.fresh('e');
-    const push: Sink = { final: false, write: (k, val) => `${local.get(k)}.push(${val})` };
-    return `${arr}.every((${e}) => ${paren(this.cond(sub, { code: e }, keys.length ? push : DISCARD))})`;
+    const fail = (cond: string) => `if (!${paren(cond)}) return false;`;
+    switch (kind) {
+      case 'array': {
+        const i = this.opts.fresh('i');
+        const n = this.opts.fresh('n');
+        // every 와 같게: 길이는 처음에 한 번 읽고, 빈 자리(i in a 가 거짓)는 건너뜁니다.
+        return `for (let ${i} = 0, ${n} = ${a}.length; ${i} < ${n}; ${i}++) {\nif (!(${i} in ${a})) continue;\nconst ${e} = ${a}[${i}];\n${fail(this.cond(subs[0]!, { code: e }, sink))}\n}`;
+      }
+      case 'set':
+        return `for (const ${e} of ${a}) {\n${fail(this.cond(subs[0]!, { code: e }, sink))}\n}`;
+      case 'map': {
+        const k = this.opts.fresh('k');
+        const km = this.opts.fresh('km');
+        return `for (const [${k}, ${e}] of ${a}.entries()) {\nconst ${km} = ${this.cond(subs[0]!, { code: k }, sink)};\n${fail(`${paren(this.cond(subs[1]!, { code: e }, sink))} && ${km}`)}\n}`;
+      }
+      case 'record': {
+        const k = this.opts.fresh('k');
+        const num = this.opts.fresh('num');
+        const cm = this.opts.fresh('cm');
+        const km = this.opts.fresh('km');
+        return `for (const ${k} of Reflect.ownKeys(${a})) {\n` +
+          `const ${num} = typeof ${k} === "string" && !Number.isNaN(Number(${k})) ? Number(${k}) : null;\n` +
+          `const ${cm} = ${num} !== null ? ${paren(this.cond(subs[0]!, { code: num }, sink))} : false;\n` +
+          `const ${km} = ${this.cond(subs[0]!, { code: k }, sink)};\n` +
+          `const ${e} = ${a}[${k}];\n` +
+          `${fail(`${paren(this.cond(subs[1]!, { code: e }, sink))} && (${km} || ${cm})`)}\n}`;
+      }
+    }
+  }
+
+  /**
+   * 가변 길이 튜플: 길이가 앞+뒤 이상이고, 앞 원소들 → 뒤 원소들 → 가운데 조각(slice) 순서로 맞춥니다.
+   */
+  private vtuple(p: Extract<Pat, { t: 'vtuple' }>, v: V, sink: Sink): string {
+    const S = p.start.length;
+    const E = p.end.length;
+    const c = v.code;
+    const parts = [`Array.isArray(${c})`, `${c}.length >= ${S + E}`];
+    p.start.forEach((item, i) => parts.push(this.child(item, `${c}[${i}]`, sink)));
+    p.end.forEach((item, j) => parts.push(this.child(item, `${c}[${c}.length - ${E - j}]`, sink)));
+    parts.push(this.child(p.rest, E === 0 ? `${c}.slice(${S})` : `${c}.slice(${S}, -${E})`, sink, true));
+    return and(parts);
   }
 
   /** 패턴이 모듈 최상위에서도 뜻이 같은지: 원본 조각이 없거나 모두 닫힌 함수입니다. */
@@ -585,7 +712,10 @@ class Gen {
       case 'tuple': return p.items.every((x) => this.hoistable(x));
       case 'and': case 'or': return p.ps.every((x) => this.hoistable(x));
       case 'not': case 'optional': case 'shape': return this.hoistable(p.p);
-      case 'select': case 'array': return p.p === null || this.hoistable(p.p);
+      case 'select': case 'array': case 'set': return p.p === null || this.hoistable(p.p);
+      case 'map': return p.kv === null || (this.hoistable(p.kv.k) && this.hoistable(p.kv.v));
+      case 'record': return this.hoistable(p.k) && this.hoistable(p.v);
+      case 'vtuple': return [...p.start, p.rest, ...p.end].every((x) => this.hoistable(x));
       default: return true;
     }
   }
@@ -616,8 +746,8 @@ class Gen {
   }
 
   /** 하위 값을 읽습니다. 조건에서 값을 여러 번 쓰면 임시 변수에 한 번 읽어 둡니다(가정 A1). */
-  private child(sub: Pat, read: string, sink: Sink): string {
-    if (singleUse(sub)) return this.cond(sub, { code: read }, sink);
+  private child(sub: Pat, read: string, sink: Sink, force = false): string {
+    if (!force && singleUse(sub)) return this.cond(sub, { code: read }, sink);
     const t = this.tmp('v');
     return `(${t} = ${read}, ${this.cond(sub, { code: t }, sink)})`;
   }
@@ -649,10 +779,28 @@ class Gen {
    * 바깥이 final 이거나 버리는 자리면 바로 쓰고, 아니면 지역 변수에 모았다가 맞으면 옮깁니다.
    */
   private buffered(p: Pat, sink: Sink, body: (s: Sink) => string): string {
-    const keys = selectionKeys(p);
+    // 맞았을 때 지역 저장소에 쓰인 순서대로 옮깁니다.
+    const keys = writeKeys(p);
     if (sink.final || keys.length === 0) return body(sink);
     const local = new Map(keys.map((k) => [k, this.tmp('l')]));
-    return and([body(varSink(local, false)), commit(sink, keys, local)]);
+    if (!dynamicKeys(p)) return and([body(varSink(local, false)), commit(sink, keys, local)]);
+    // 안에 set·map·record 가 있으면 어떤 키를 어떤 순서로 쓸지 실행에 따라 다릅니다.
+    // ts-pattern 처럼 지역 선택 객체에 쓰고, 맞으면 쓴 키만 쓴 순서대로 옮깁니다.
+    const obj = this.tmp('sels');
+    return and([`(${obj} = {}, true)`, body(objSink(obj, () => this.helper('merge'))), commitObj(sink, obj, keys)]);
+  }
+
+  /** 선택 옮기기 도우미(모듈 최상위 함수)입니다. 모듈마다 한 번 만듭니다. */
+  private helper(kind: 'merge' | 'push'): string {
+    const known = this.helpers.get(kind);
+    if (known) return known;
+    const name = this.opts.fresh(kind === 'merge' ? 'mergeSelections' : 'pushSelections');
+    this.helpers.set(kind, name);
+    // ts-pattern: Object.keys(selections).forEach((key) => select(key, selections[key]))
+    this.hoisted.push(kind === 'merge'
+      ? `function ${name}(o, l) {\nlet any = false;\nfor (const k of Object.keys(l)) {\no[k] = l[k];\nany = true;\n}\nreturn any;\n}`
+      : `function ${name}(o, l) {\nfor (const k of Object.keys(l)) (o[k] || (o[k] = [])).push(l[k]);\n}`);
+    return name;
   }
 
   private optional(sub: Pat, v: V, sink: Sink): string {
@@ -678,6 +826,22 @@ class Gen {
     const init = keys.map((k) => `${local.get(k)} = void 0`).join(', ');
     return and([`(${init}, ${ps.map((q) => paren(this.cond(q, v, view))).join(' || ')})`, commit(sink, keys, local)]);
   }
+}
+
+/** 지역 선택 객체에 쓰는 저장소입니다(쓴 순서를 지킴). */
+function objSink(obj: string, merge: () => string): Sink {
+  return { final: false, write: (k, v) => `${access(obj, k)} = ${v}`, merge: (l) => `${merge()}(${obj}, ${l})` };
+}
+
+/** 지역 선택 객체 obj(실제로 쓴 키만)를 바깥 저장소로 옮깁니다. */
+function commitObj(sink: Sink, obj: string, keys: string[]): string {
+  if (sink === DISCARD) return 'true';
+  if (sink.merge) return `(${sink.merge(obj)}, true)`;
+  const ws = keys.map((k) => {
+    const w = sink.write(k, `${obj}[${JSON.stringify(k)}]`);
+    return w === null ? null : `(${JSON.stringify(k)} in ${obj} && (${w}))`;
+  }).filter((x) => x !== null);
+  return ws.length ? `(${ws.join(', ')}, true)` : 'true';
 }
 
 function varSink(vars: Map<string, string>, final: boolean): Sink {
@@ -713,7 +877,10 @@ function lazyKeys(p: Pat): Set<string> {
         break;
       case 'or': q.ps.forEach((x) => walk(x, false)); break;
       case 'optional': walk(q.p, false); break;
-      case 'array': if (q.p) walk(q.p, false); break;
+      case 'array': case 'set': if (q.p) walk(q.p, false); break;
+      case 'map': if (q.kv) { walk(q.kv.k, false); walk(q.kv.v, false); } break;
+      case 'record': walk(q.k, false); walk(q.v, false); break;
+      case 'vtuple': q.start.forEach((x) => walk(x, fin)); q.end.forEach((x) => walk(x, fin)); walk(q.rest, fin); break;
     }
   };
   walk(p, true);
@@ -727,7 +894,10 @@ function callsUser(p: Pat): boolean {
     case 'tuple': return p.items.some(callsUser);
     case 'and': case 'or': return p.ps.some(callsUser);
     case 'not': case 'optional': case 'shape': return callsUser(p.p);
-    case 'select': case 'array': return p.p !== null && callsUser(p.p);
+    case 'select': case 'array': case 'set': return p.p !== null && callsUser(p.p);
+    case 'map': return p.kv !== null && (callsUser(p.kv.k) || callsUser(p.kv.v));
+    case 'record': return callsUser(p.k) || callsUser(p.v);
+    case 'vtuple': return [...p.start, p.rest, ...p.end].some(callsUser);
     default: return false;
   }
 }

@@ -36,6 +36,11 @@ export type Pat =
   | { t: 'obj'; props: { key: string; p: Pat }[] }
   | { t: 'tuple'; items: Pat[] }
   | { t: 'array'; p: Pat | null }
+  /** 가변 길이 튜플 [...start, ...rest, ...end]. rest 는 가운데 조각 배열에 맞추는 패턴(P.array 계열)입니다. */
+  | { t: 'vtuple'; start: Pat[]; rest: Pat; end: Pat[] }
+  | { t: 'set'; p: Pat | null }
+  | { t: 'map'; kv: { k: Pat; v: Pat } | null }
+  | { t: 'record'; k: Pat; v: Pat }
   | { t: 'guard'; fn: Ref }
   | { t: 'instanceOf'; ctor: Ref }
   | { t: 'check'; kind: CheckKind; args: Arg[] }
@@ -75,8 +80,8 @@ const P_VALUES: Record<string, () => PatVal> = {
   nonNullable: () => pat({ t: 'nonNullable' }, 'basic'),
 };
 
-const P_FUNCTIONS = new Set(['union', 'intersection', 'not', 'when', 'select', 'optional', 'instanceOf', 'shape', 'array']);
-const P_LATER = new Set(['set', 'map', 'record']);
+const P_FUNCTIONS = new Set(['union', 'intersection', 'not', 'when', 'select', 'optional', 'instanceOf', 'shape', 'array', 'set', 'map', 'record']);
+const P_LATER = new Set<string>();
 
 const STRING_CHECKS: Record<string, number> = {
   startsWith: 1, endsWith: 1, includes: 1, minLength: 1, length: 1, maxLength: 1, regex: 1,
@@ -101,10 +106,18 @@ function evalSyn(syn: Syn, loc?: Loc): PVal {
     case 'obj':
       return pat({ t: 'obj', props: syn.props.map((p) => ({ key: p.key, p: normalizePattern(p.value, loc) })) });
     case 'arr': {
-      if (syn.items.some((i) => i.k === 'spread')) {
-        throw new PattyError('PATTY005', '가변 길이 튜플 패턴(`...P.array()`)은 아직 지원하지 않습니다(M3).', loc);
-      }
-      return pat({ t: 'tuple', items: syn.items.map((i) => normalizePattern(i, loc)) });
+      const spreads = syn.items.filter((i) => i.k === 'spread');
+      if (spreads.length === 0) return pat({ t: 'tuple', items: syn.items.map((i) => normalizePattern(i, loc)) });
+      if (spreads.length > 1) throw new PattyError('PATTY005', '`...P.array(...)` 를 한 튜플 패턴에 두 번 이상 쓸 수 없습니다(ts-pattern 도 오류).', loc);
+      const at = syn.items.findIndex((i) => i.k === 'spread');
+      const rest = evalSyn((syn.items[at] as Extract<Syn, { k: 'spread' }>).arg, loc);
+      if (rest.k !== 'pat' || rest.chain !== 'array') throw new PattyError('PATTY005', '튜플 패턴에서는 `...P.array(...)` 만 펼칠 수 있습니다.', loc);
+      return pat({
+        t: 'vtuple',
+        start: syn.items.slice(0, at).map((i) => normalizePattern(i, loc)),
+        rest: rest.pat,
+        end: syn.items.slice(at + 1).map((i) => normalizePattern(i, loc)),
+      });
     }
     case 'spread':
       throw new PattyError('PATTY003', '패턴 자리의 스프레드는 정적으로 풀 수 없습니다.', loc);
@@ -185,6 +198,19 @@ function callP(name: string, args: Syn[], loc?: Loc): PatVal {
     case 'array':
       // arrayChainable: .optional()·.select() 만 있고 .and()·.or() 는 없습니다.
       return pat({ t: 'array', p: args.length === 0 ? null : normalizePattern(args[0]!, loc) }, 'array');
+    case 'set':
+      return pat({ t: 'set', p: args.length === 0 ? null : normalizePattern(args[0]!, loc) }, 'basic');
+    case 'map':
+      // ts-pattern 은 인자가 하나면 비어 있지 않은 Map 을 만날 때 오류를 던집니다. 타입도 막으므로 빌드 에러로 둡니다.
+      if (args.length === 1) throw new PattyError('PATTY005', '`P.map` 은 인자가 없거나 (키, 값) 둘이어야 합니다.', loc);
+      return pat({ t: 'map', kv: args.length === 0 ? null : { k: normalizePattern(args[0]!, loc), v: normalizePattern(args[1]!, loc) } }, 'basic');
+    case 'record':
+      if (args.length === 0) throw new PattyError('PATTY005', '`P.record` 에는 (값) 이나 (키, 값) 패턴이 필요합니다.', loc);
+      return pat({
+        t: 'record',
+        k: args.length === 1 ? { t: 'typeof', type: 'string' } : normalizePattern(args[0]!, loc),
+        v: normalizePattern(args[args.length === 1 ? 0 : 1]!, loc),
+      }, 'basic');
   }
   throw new PattyError('PATTY005', `알 수 없는 \`P.${name}()\` 입니다.`, loc);
 }
@@ -257,8 +283,21 @@ export function selectionKeys(p: Pat, out: string[] = []): string[] {
     case 'optional':
       selectionKeys(p.p, out);
       break;
-    case 'array':
+    case 'array': case 'set':
       if (p.p) selectionKeys(p.p, out);
+      break;
+    case 'vtuple':
+      // 소스 순서(앞 → 가운데 → 뒤). 실제로 쓰는 순서는 writeKeys 를 보세요.
+      for (const i of p.start) selectionKeys(i, out);
+      selectionKeys(p.rest, out);
+      for (const i of p.end) selectionKeys(i, out);
+      break;
+    case 'map':
+      if (p.kv) { selectionKeys(p.kv.k, out); selectionKeys(p.kv.v, out); }
+      break;
+    case 'record':
+      selectionKeys(p.k, out);
+      selectionKeys(p.v, out);
       break;
     case 'select':
       add(p.key);
@@ -268,11 +307,58 @@ export function selectionKeys(p: Pat, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * 맞을 때 선택을 실제로 쓰는 순서입니다(첫 등장 순). selectionKeys(ts-pattern 의 getSelectionKeys, 소스 순서)와
+ * 다른 곳은 가변 튜플뿐입니다: 앞 → 뒤 → 가운데 순서로 맞추기 때문입니다.
+ * P.union 은 시작할 때 모든 키를 소스 순서로 먼저 쓰므로 selectionKeys 순서입니다.
+ */
+export function writeKeys(p: Pat, out: string[] = []): string[] {
+  const add = (k: string) => {
+    if (!out.includes(k)) out.push(k);
+  };
+  switch (p.t) {
+    case 'obj': for (const prop of p.props) writeKeys(prop.p, out); break;
+    case 'tuple': for (const i of p.items) writeKeys(i, out); break;
+    case 'vtuple':
+      for (const i of p.start) writeKeys(i, out);
+      for (const i of p.end) writeKeys(i, out);
+      writeKeys(p.rest, out);
+      break;
+    case 'and': for (const q of p.ps) writeKeys(q, out); break;
+    case 'or': for (const k of selectionKeys(p)) add(k); break;
+    case 'optional': case 'array': case 'set': if (p.p) writeKeys(p.p, out); break;
+    case 'map': if (p.kv) { writeKeys(p.kv.k, out); writeKeys(p.kv.v, out); } break;
+    case 'record': writeKeys(p.k, out); writeKeys(p.v, out); break;
+    case 'select': add(p.key); if (p.p) writeKeys(p.p, out); break;
+  }
+  return out;
+}
+
+/**
+ * 맞았을 때 선택 키가 있을지 없을지가 실행에 따라 달라지는지입니다.
+ * ts-pattern 의 set·map·record 는 원소에 실제로 쓴 키만 만들어서(빈 컬렉션이면 키가 없음), 그 아래에 선택이 있으면 그렇습니다.
+ */
+export function dynamicKeys(p: Pat): boolean {
+  switch (p.t) {
+    case 'set': return p.p !== null && selectionKeys(p.p).length > 0;
+    case 'map': return p.kv !== null && selectionKeys(p).length > 0;
+    case 'record': return selectionKeys(p).length > 0;
+    case 'obj': return p.props.some((x) => dynamicKeys(x.p));
+    case 'tuple': return p.items.some(dynamicKeys);
+    // 가운데와 뒤 모두에 선택이 있으면, 키 순서가 바깥 matcher 에 따라 달라집니다(selectionKeys ≠ writeKeys).
+    case 'vtuple': return [...p.start, p.rest, ...p.end].some(dynamicKeys) || (selectionKeys(p.rest).length > 0 && p.end.some((e) => selectionKeys(e).length > 0));
+    case 'and': case 'or': return p.ps.some(dynamicKeys);
+    case 'optional': return dynamicKeys(p.p);
+    case 'select': case 'array': return p.p !== null && dynamicKeys(p.p);
+    default: return false;
+  }
+}
+
 /** 패턴이 undefined 를 반드시 거부하는지입니다. 참이면 객체 키의 `in` 검사를 뺄 수 있습니다(가정 A2). */
 export function rejectsUndefined(p: Pat): boolean {
   switch (p.t) {
     case 'lit': return p.v !== undefined;
-    case 'typeof': case 'nonNullable': case 'obj': case 'tuple': case 'array': case 'check': return true;
+    case 'typeof': case 'nonNullable': case 'obj': case 'tuple': case 'vtuple': case 'array': case 'check': case 'set': case 'map': case 'record': return true;
     case 'and': return p.ps.some(rejectsUndefined);
     case 'or': return p.ps.every(rejectsUndefined);
     case 'select': return p.p !== null && rejectsUndefined(p.p);

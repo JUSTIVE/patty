@@ -9,7 +9,7 @@ import { compile, FRONTENDS, load, outcome, show } from '../src/index.ts';
 
 // ── 값 생성 ─────────────────────────────────────────────────────
 
-const KEYS = ['a', 'b', 'type'] as const;
+const KEYS = ['a', 'b', 'type', '0'] as const;
 const STRINGS = ['a', 'b', 'Ann', ''];
 const NUMBERS = [0, -0, NaN, 1, 2, -1, 1.5];
 
@@ -25,6 +25,8 @@ const value: fc.Arbitrary<unknown> = fc.letrec<{ v: unknown }>((tie) => ({
     fc.array(tie('v'), { maxLength: 3 }),
     fc.dictionary(fc.constantFrom(...KEYS), tie('v'), { maxKeys: 2 }).map((o) => Object.assign(() => 0, o)),
     fc.dictionary(fc.constantFrom(...KEYS), tie('v'), { maxKeys: 2 }).map((o) => Object.create(o)),
+    fc.array(tie('v'), { maxLength: 3 }).map((xs) => new Set(xs)),
+    fc.array(fc.tuple(tie('v'), tie('v')), { maxLength: 3 }).map((es) => new Map(es)),
   ),
 })).v;
 
@@ -58,6 +60,15 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     tie('p').map((a) => `P.shape(${a})`),
     tie('p').map((a) => `P.array(${a})`),
     fc.constant('P.array()'),
+    tie('p').map((a) => `P.set(${a})`),
+    fc.constant('P.set()'),
+    fc.tuple(tie('p'), tie('p')).map(([k, v]) => `P.map(${k}, ${v})`),
+    fc.constant('P.map()'),
+    tie('p').map((a) => `P.record(${a})`),
+    fc.tuple(tie('p'), tie('p')).map(([k, v]) => `P.record(${k}, ${v})`),
+    fc.tuple(fc.array(tie('p'), { maxLength: 2 }), tie('p'), fc.array(tie('p'), { maxLength: 2 })).map(
+      ([start, rest, end]) => `[${[...start, `...P.array(${rest})`, ...end].join(', ')}]`,
+    ),
     tie('p').map((a) => `P.select(${a})`),
     fc.tuple(fc.constantFrom(...KEYS), tie('p')).map(([k, a]) => `P.select(${JSON.stringify(k)}, ${a})`),
   ),
@@ -91,8 +102,9 @@ const source = fc.record({
 });
 
 describe('차등 퍼징', () => {
-  it.each(FRONTENDS)('%s: 무작위 패턴·입력에서 ts-pattern 과 결과가 같습니다', (frontend) => {
-    fc.assert(
+  // fast-check 5 의 assert 는 Promise 를 돌려줍니다. 기다리지 않으면 실패가 테스트 실패로 잡히지 않습니다.
+  it.each(FRONTENDS)('%s: 무작위 패턴·입력에서 ts-pattern 과 결과가 같습니다', async (frontend) => {
+    await fc.assert(
       fc.property(source, fc.array(value, { minLength: 30, maxLength: 30 }), (src, inputs) => {
         // `as any` 는 ts-pattern 타입 검사를 피하려는 것이라, 컴파일 대상 소스에서는 뺍니다.
         const plain = src.replace('(match(x) as any)', 'match(x)');
