@@ -8,10 +8,12 @@ import { fsm } from '../scenarios/fsm.ts';
 import { guards } from '../scenarios/guards.ts';
 import { reducer } from '../scenarios/reducer.ts';
 import { literal } from '../scenarios/literal.ts';
-import { reducer as reducerCompiled } from '../scenarios/reducer.patty.ts';
-import { literal as literalCompiled } from '../scenarios/literal.patty.ts';
-import { fsm as fsmCompiled } from '../scenarios/fsm.patty.ts';
-import { guards as guardsCompiled } from '../scenarios/guards.patty.ts';
+// 생성 파일(.patty.ts)은 타입 검사에서 빼므로 동적 import 로 읽습니다(scripts/compile.ts 가 먼저 만들어야 함).
+const compiledOf = async (n: string) => (await import(`../scenarios/${n}.patty.ts`))[n] as { variants: Record<string, (x: any) => any> };
+const reducerCompiled = await compiledOf('reducer');
+const literalCompiled = await compiledOf('literal');
+const fsmCompiled = await compiledOf('fsm');
+const guardsCompiled = await compiledOf('guards');
 
 const N = 1024;
 const sink: unknown[] = new Array(N);
