@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { compile, load, outcome, pattyOnly } from './run.ts';
+
+const VALUES: unknown[] = [
+  0, -0, NaN, 1, 42, 'a', 'Ann', '', true, false, null, undefined, 10n,
+  {}, { type: 'inc', by: 2 }, { type: 'dec', by: 1 }, { type: 'set' }, { type: 'set', value: 7 }, { type: 'mul', factor: 3 },
+  { type: 'noop' }, { type: 'ping' }, { type: 'unknown' }, { a: 1, b: 2 }, { a: 'x', b: 3 },
+  { name: 'Alice', age: 30, role: 'admin', tags: ['a'] }, { name: null, age: 5, role: 'user' }, { name: 'Bo', age: 10, role: 'guest' },
+  { name: 'Avery', age: 40, role: 'user', tags: ['x', 1] }, [], [1, 2], ['a', 'b'], () => 0,
+];
+
+/** 소스의 export 함수마다 VALUES 를 넣어 patty 결과와 ts-pattern 결과를 비교합니다. */
+function same(name: string, source: string, args: (v: unknown) => unknown[] = (v) => [v]) {
+  it(name, () => {
+    const compiled = compile(source);
+    const reference = load(compile(source, false).code);
+    const ours = load(compiled.code);
+    expect(compiled.code).not.toMatch(/\.with\(/);
+    for (const fn of Object.keys(reference)) {
+      for (const v of VALUES) {
+        expect(outcome(() => ours[fn](...args(v))), `${fn}(${String(v)})\n${compiled.code}`).toBe(outcome(() => reference[fn](...args(v))));
+      }
+    }
+  });
+}
+
+describe('자리별 출력', () => {
+  const ARMS = `
+    .with({ type: 'inc', by: P.select() }, (by) => state + by)
+    .with({ type: 'dec', by: P.select() }, (by) => state - by)
+    .with({ type: 'set', value: P.select() }, (v) => v)
+    .with({ type: 'mul', factor: P.select('f') }, ({ f }) => state * f)
+    .with({ type: P.union('noop', 'ping') }, () => state)
+    .otherwise(() => -1)`;
+  same('return·화살표 식 본문·assign·statement·expression', `
+    import { match, P } from 'ts-pattern';
+    const state = 10;
+    export function ret(action: any) { return match(action)${ARMS}; }
+    export const arrow = (action: any) => match(action)${ARMS};
+    export function assign(action: any) { const r = match(action)${ARMS}; return ['r', r]; }
+    export function stmt(action: any) { const log: unknown[] = []; match(action).with({ type: P.string }, (a) => { log.push(a.type); }).otherwise(() => { log.push('none'); }); return log; }
+    export function expr(action: any) { return [1, match(action)${ARMS}, 2]; }
+  `);
+});
+
+describe('의미', () => {
+  same('리터럴 Object.is·nullish·여러 패턴', `
+    import { match } from 'ts-pattern';
+    export const f = (x: any) => match(x).with(0, () => 'zero').with(-0, () => 'mzero').with(NaN, () => 'nan')
+      .with(null, undefined, (v) => 'nullish:' + v).with(10n, () => 'big').otherwise((v) => typeof v);
+  `);
+
+  same('가드 사슬·P.when·P.not·P.array 없이', `
+    import { match, P } from 'ts-pattern';
+    export const f = (u: any) => match(u)
+      .with({ role: 'admin', age: P.number.gte(18) }, (u) => 'admin:' + u.name)
+      .with({ name: P.nullish }, () => 'anon')
+      .with({ role: P.union('user', 'guest'), age: P.when((a) => a < 13) }, () => 'child')
+      .with({ name: P.string.startsWith('A').minLength(3) }, (u) => 'A:' + u.name)
+      .with({ role: P.not('guest') }, () => 'member')
+      .otherwise(() => 'guest');
+  `);
+
+  same('선택 누출(union·여러 패턴 with)', `
+    import { match, P } from 'ts-pattern';
+    export const f = (x: any) => match(x)
+      .with(P.union({ a: P.select('x'), b: 3 }, { b: 2 }), (s) => ['u', s])
+      .with({ a: P.select('y'), b: 9 }, { type: P.select('t') }, (s, i) => ['m', s, s === i])
+      .otherwise(() => 'none');
+  `);
+
+  same('with(pattern, guard, handler)·.when()·exhaustive', `
+    import { match, P } from 'ts-pattern';
+    export const f = (x: any) => match(x)
+      .with({ type: P.string }, (v) => v.type.length > 3, (s, v) => ['long', s === v])
+      .when((v) => typeof v === 'number', (v, w) => ['num', v === w])
+      .with(P.string, () => 'str')
+      .exhaustive();
+  `);
+
+  same('튜플 입력과 중첩 match', `
+    import { match, P } from 'ts-pattern';
+    export const f = (x: any) => match([x, typeof x])
+      .with([{ type: 'set' }, 'object'], ([v]) => match(v).with({ value: P.select() }, (n) => 'set:' + n).otherwise(() => 'set?'))
+      .with([P._, 'number'], ([n]) => n > 0 ? 'pos' : 'nonpos')
+      .with([P.nullish, P._], () => 'nullish')
+      .otherwise(([, t]) => 'other:' + t);
+  `);
+
+  same('블록 본문 핸들러·exhaustive(handler)', `
+    import { match, P } from 'ts-pattern';
+    export function f(x: any) {
+      return match(x)
+        .with(P.number, (n) => { if (n > 10) return 'big'; const half = n / 2; return 'half:' + half; })
+        .with(P.string, (s) => { s = s + '!'; return s; })
+        .exhaustive(() => 'fallback');
+    }
+  `);
+});
+
+describe('동적 패턴(타입 정보)', () => {
+  same('TS enum·as const 객체 멤버', `
+    import { match } from 'ts-pattern';
+    enum Kind { A = 'a', B = 'Ann' }
+    const Num = { Zero: 0, One: 1 } as const;
+    declare const shadow: number;
+    export const f = (x: any) => match(x).with(Kind.A, () => 'A').with(Kind.B, () => 'B').with(Num.Zero, () => 'zero').with(Num.One, () => 'one').otherwise(() => '-');
+  `);
+
+  it('원시값인지 모르는 동적 패턴은 PATTY002 빌드 에러입니다', () => {
+    expect(() => compile(`
+      import { match } from 'ts-pattern';
+      export const f = (x: any, pat: object) => match(x).with(pat, () => 1).otherwise(() => 0);
+    `)).toThrow(/PATTY002/);
+  });
+
+  it('같은 모듈의 const 패턴은 펼칩니다', () => {
+    const src = `
+      import { match, P } from 'ts-pattern';
+      const inc = { type: 'inc', by: P.number } as const;
+      export const f = (x: any) => match(x).with(inc, () => 'inc').otherwise(() => '-');
+    `;
+    // 패턴 상수 선언은 남지만(P 를 계속 씀), match 는 펼친 패턴으로 컴파일됩니다.
+    const { code } = compile(src);
+    expect(code).toMatch(/_in\.type === "inc" && typeof _in\.by === "number"/);
+    expect(load(code).f({ type: 'inc', by: 1 })).toBe('inc');
+  });
+});
+
+describe('출력 모양', () => {
+  it('모두 풀리면 match·P import 를 지우고, exhaustive 가 있으면 NonExhaustiveError 만 남깁니다', () => {
+    const out = pattyOnly(`
+      import { match, P } from 'ts-pattern';
+      export const f = (x: 'a' | 'b') => match(x).with('a', () => 1).with('b', () => 2).exhaustive();
+    `);
+    expect(out).toMatch(/import \{ NonExhaustiveError as _NonExhaustiveError \} from 'ts-pattern'/);
+    expect(out).not.toMatch(/\bmatch\b|\bP\b/);
+  });
+
+  it('갇힌 변수가 없는 술어는 모듈 최상위로 올립니다', () => {
+    const out = pattyOnly(`
+      import { match, P } from 'ts-pattern';
+      export function f(x: number, limit: number) {
+        return match(x).with(P.when((n) => n > 100), () => 'huge').with(P.when((n) => n > limit), () => 'big').otherwise(() => 'small');
+      }
+    `);
+    expect(out).toMatch(/^const _fn = n => n > 100;/m);
+    expect(out).toMatch(/\(n => n > limit\)\(_in\)/);
+  });
+
+  it('patty-ignore 가 붙은 match 는 그대로 두고 보고합니다', () => {
+    const { code, report } = compile(`
+      import { match, P } from 'ts-pattern';
+      export const f = (x: any) => {
+        // patty-ignore
+        const a = match(x).with(1, () => 'one').otherwise(() => 'x');
+        const b = match(x).with(1, () => 'ONE').otherwise(() => 'X');
+        return a + b;
+      };
+    `);
+    expect(report).toMatchObject({ compiled: 1, ignored: [{ line: 5 }] });
+    expect(code).toMatch(/\.with\(1/);
+    expect(load(code).f(1)).toBe('oneONE');
+  });
+
+  it('사슬이 끊기면 PATTY001 입니다', () => {
+    expect(() => compile(`
+      import { match } from 'ts-pattern';
+      export const f = (x: any) => { const m = match(x); return m.with(1, () => 1).otherwise(() => 0); };
+    `)).toThrow(/PATTY001/);
+  });
+
+  it('식 자리에서 await 가 있으면 PATTY006 입니다', () => {
+    expect(() => compile(`
+      import { match } from 'ts-pattern';
+      export const f = async (x: any) => [match(await x).with(1, () => 1).otherwise(() => 0)];
+    `)).toThrow(/PATTY006/);
+  });
+});

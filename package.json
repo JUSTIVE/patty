@@ -6,7 +6,7 @@
   "scripts": {
     "test": "pnpm -r --if-present test",
     "bench": "pnpm --filter @patty/bench bench",
-    "typecheck": "tsc -p bench && tsc -p packages/core"
+    "typecheck": "tsc -p bench && tsc -p packages/core && tsc -p packages/types && tsc -p packages/babel"
   },
   "devDependencies": {
     "@types/node": "24",

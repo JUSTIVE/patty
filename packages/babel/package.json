@@ -1,0 +1,21 @@
+{
+  "name": "@patty/babel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "vitest run" },
+  "dependencies": {
+    "@babel/core": "8.1.8",
+    "@babel/generator": "8.1.8",
+    "@babel/parser": "8.1.8",
+    "@babel/types": "8.1.8",
+    "@patty/core": "workspace:*",
+    "@patty/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@babel/preset-typescript": "8.1.8",
+    "@babel/plugin-transform-modules-commonjs": "8.1.5",
+    "ts-pattern": "5.9.2"
+  }
+}
