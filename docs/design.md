@@ -5,7 +5,7 @@
 
 - 대상: ts-pattern 5.9.2 (`match`, `P`, `isMatching`, `NonExhaustiveError`)
 - 상태: M3 까지 구현(코어, [Babel](https://github.com/babel/babel)·[oxc](https://github.com/oxc-project/oxc) 프런트엔드, 번들러 연결, 런타임 도우미). 남은 것은 6절 M4.
-- 결정 기록: 7절(Q1~Q8).
+- 결정 기록: 7절(Q1~Q9).
 
 ---
 
@@ -154,7 +154,7 @@ SWC 플러그인은 Rust 로 만든 Wasm 만 돌릴 수 있어 코어를 Rust �
 ### 2-4. 런타임 의존
 
 컴파일된 코드는 `.exhaustive()` 실패 때 ts-pattern 의 `NonExhaustiveError` 를 던집니다. `instanceof` 를 쓰는 기존 코드가 깨지지 않게 하려는 것입니다.
-그래서 컴파일 뒤에도 `import { NonExhaustiveError } from 'ts-pattern'` 하나가 남습니다(트리 셰이킹 뒤 크기는 M1 에서 잽니다). 모든 `match` 를 풀면 나머지 import 는 지웁니다.
+그래서 컴파일 뒤에도 `import { NonExhaustiveError } from 'ts-pattern'` 하나가 남습니다. ts-pattern 이 트리 셰이킹이 잘 안 돼 이것만으로 약 1.5KB(gzip, esbuild 압축 기준)가 들어갑니다(Q9). 비교: `@patty/runtime` 전부 0.65KB, ts-pattern 전부 2.7KB. 모든 `match` 를 풀면 나머지 import 는 지웁니다.
 
 ---
 
@@ -277,6 +277,7 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | Q4 | 기본 프런트엔드 | [unplugin](https://github.com/unjs/unplugin) 기본은 oxc, 옵션으로 Babel |
 | Q7 | 타입으로 객체 검사 생략 | 하지 않음. 타입이 틀린 코드(`as` 캐스트 등)에서도 결과가 ts-pattern 과 같아야 함 |
 | Q8 | 런타임 값 패턴(사용자 matcher, 패턴을 돌려주는 함수, 객체·any 타입 변수) | 그 조각만 `@patty/runtime`(ts-pattern 의 matchPattern 이식)으로 맞추고 나머지는 컴파일. 빌드 끝 요약에 개수·위치 |
+| Q9 | `.exhaustive()` 실패 때 던질 오류 클래스 | ts-pattern 의 `NonExhaustiveError` 그대로(`instanceof` 호환). 이것만으로 약 1.5KB(gzip)가 번들에 들어가지만 의미 일치를 우선 |
 
 ### 열린 질문
 
