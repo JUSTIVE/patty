@@ -70,7 +70,8 @@ export type Param =
 /** 패턴 자리의 구문입니다. ts-pattern 의 `P` 의미는 코어가 해석합니다. */
 export type Syn =
   | { k: 'lit'; v: string | number | boolean | bigint | null | undefined }
-  | { k: 'obj'; props: { key: string; value: Syn }[] }
+  /** 객체 패턴. 키는 문자열이거나, 심볼 값을 내는 계산된 키(구멍)입니다. */
+  | { k: 'obj'; props: { key: string | { hole: HoleId; facts: HoleFacts }; value: Syn }[] }
   | { k: 'arr'; items: Syn[] }
   | { k: 'spread'; arg: Syn }
   | { k: 'P' }
@@ -87,7 +88,9 @@ export type Arm =
 export type Terminal =
   | { k: 'exhaustive'; handler?: Syn }
   | { k: 'otherwise'; handler: Syn }
-  | { k: 'run' };
+  | { k: 'run' }
+  /** 종결 메서드 없이 끝난 사슬입니다. 값을 버리는 문장 자리에서만 씁니다(맞는 핸들러만 부르고 끝). */
+  | { k: 'none' };
 
 /**
  * 식이 놓인 자리입니다.

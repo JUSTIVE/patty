@@ -130,6 +130,9 @@ export function kindOf(checker: ts.TypeChecker, type: ts.Type): ValueKind {
   if (type.flags & F.BigIntLike) return 'bigint';
   if (type.flags & F.ESSymbolLike) return 'symbol';
   if (type.flags & (F.Null | F.Undefined | F.Void)) return 'nullish';
+  // ts-pattern 은 객체인지보다 먼저 [P.matcher] 를 봅니다. 그 프로토콜을 구현한 값(정적 메서드로 구현한 클래스 포함)은
+  // 사용자 정의 matcher 라 빌드 때 풀 수 없습니다.
+  if (type.flags & F.Object && checker.getPropertiesOfType(type).some((p) => String(p.escapedName).startsWith('__@matcher@'))) return 'object';
   // 호출·생성 시그니처가 있는 값은 런타임에 typeof 'function' 이라 ts-pattern 이 객체 패턴으로 보지 않습니다.
   if (type.flags & F.Object && (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0)) return 'function';
   return 'object';

@@ -117,7 +117,9 @@ function findImports(program: NodePath<t.Program>): Imports | null {
     for (const s of stmt.node.specifiers) {
       if (t.isImportNamespaceSpecifier(s)) imp.namespaces.add(s.local.name);
       else if (t.isImportSpecifier(s) && s.importKind !== 'type') {
-        imp.named.set(s.local.name, t.isIdentifier(s.imported) ? s.imported.name : s.imported.value);
+        const exported = t.isIdentifier(s.imported) ? s.imported.name : s.imported.value;
+        // ts-pattern 은 P 를 Pattern 이라는 이름으로도 내보냅니다.
+        imp.named.set(s.local.name, exported === 'Pattern' ? 'P' : exported);
       }
     }
   }
@@ -132,7 +134,8 @@ function isImported(path: NodePath, imp: Imports, name: string): boolean {
     return path.scope.getBinding(node.name)?.kind === 'module';
   }
   if (t.isMemberExpression(node) && !node.computed && t.isIdentifier(node.object) && t.isIdentifier(node.property)) {
-    return node.property.name === name && imp.namespaces.has(node.object.name) && path.scope.getBinding(node.object.name)?.kind === 'module';
+    const prop = node.property.name === 'Pattern' ? 'P' : node.property.name;
+    return prop === name && imp.namespaces.has(node.object.name) && path.scope.getBinding(node.object.name)?.kind === 'module';
   }
   return false;
 }
@@ -175,12 +178,16 @@ interface Chain {
 const PASS = new Set(['returnType', 'narrow']);
 
 function readChain(matchPath: NodePath<t.CallExpression>, ctx: Ctx): Chain {
+  // patty-ignore 는 사슬을 읽기 전에 봅니다(풀 수 없는 사슬에서 나는 에러도 피할 수 있게).
+  if (ignoredChain(matchPath, ctx)) return { match: matchPath, terminal: matchPath, steps: [], ignored: true };
   const steps: Chain['steps'] = [];
   let cur: NodePath = matchPath;
   for (;;) {
     const member: NodePath | null = cur.parentPath;
     const call: NodePath | null | undefined = member?.parentPath;
     if (!member?.isMemberExpression() || member.node.object !== cur.node || member.node.computed || !t.isIdentifier(member.node.property) || !call?.isCallExpression() || call.node.callee !== member.node) {
+      // 종결 메서드 없이 문장으로 끝난 사슬은 값을 버리므로, 맞는 핸들러만 부르면 됩니다.
+      if (steps.length > 0 && member?.isExpressionStatement()) break;
       throw frameError(cur, new PattyError('PATTY001', 'match 사슬이 .exhaustive()·.otherwise()·.run() 으로 끝나는 한 식이어야 합니다.'));
     }
     const method = member.node.property.name;
@@ -192,23 +199,35 @@ function readChain(matchPath: NodePath<t.CallExpression>, ctx: Ctx): Chain {
     if (method === 'exhaustive' || method === 'otherwise' || method === 'run') break;
     if (method !== 'with' && method !== 'when') throw frameError(call, new PattyError('PATTY005', `지원하지 않는 메서드 .${method}() 입니다.`));
   }
-  const terminal = cur as NodePath<t.CallExpression>;
-  const stmt = terminal.getStatementParent();
-  const ignored = hasIgnore(terminal.node) || hasIgnore(matchPath.node) || (!!stmt && hasIgnore(stmt.node) && !nestedChainBetween(stmt, terminal, ctx));
-  return { match: matchPath, terminal, steps, ignored };
+  return { match: matchPath, terminal: cur as NodePath<t.CallExpression>, steps, ignored: false };
+}
+
+/**
+ * 사슬 바로 앞, 또는 사슬을 품은 문장 앞에 patty-ignore 주석이 있는지입니다.
+ * Babel 은 주석을 그 자리에서 시작하는 가장 바깥 노드에 붙이므로 사슬의 바깥 호출들까지 봅니다.
+ * 문장 주석은 그 문장의 가장 바깥 사슬에만 적용합니다.
+ */
+function ignoredChain(matchPath: NodePath, ctx: Ctx): boolean {
+  let cur: NodePath = matchPath;
+  for (;;) {
+    if (hasIgnore(cur.node)) return true;
+    const member = cur.parentPath;
+    const call = member?.parentPath;
+    if (member?.isMemberExpression() && member.node.object === cur.node && call?.isCallExpression() && call.node.callee === member.node) cur = call;
+    else break;
+  }
+  const stmt = cur.getStatementParent();
+  return !!stmt && hasIgnore(stmt.node) && !nestedChainBetween(stmt, cur, ctx);
 }
 
 function hasIgnore(node: t.Node): boolean {
   return !!node.leadingComments?.some((c) => IGNORE.test(c.value.trim()));
 }
 
-/** 문장 주석은 그 문장의 가장 바깥 사슬에만 적용합니다(핸들러 안 사슬까지 건너뛰지 않음). */
+/** 문장 주석은 그 문장의 가장 바깥 사슬들에만 적용합니다(다른 match 의 핸들러·패턴 안 사슬까지 건너뛰지 않음). */
 function nestedChainBetween(stmt: NodePath, terminal: NodePath, ctx: Ctx): boolean {
-  let p: NodePath | null = terminal.parentPath;
-  while (p && p !== stmt) {
+  for (let p: NodePath | null = terminal.parentPath; p && p !== stmt; p = p.parentPath) {
     if (p.isCallExpression() && isImported(p.get('callee'), ctx.imports, 'match')) return true;
-    if (p.isFunction()) return true;
-    p = p.parentPath;
   }
   return false;
 }
@@ -230,7 +249,7 @@ function compileChain(chain: Chain, ctx: Ctx): void {
       else if (method === 'exhaustive') term = a[0] ? { k: 'exhaustive', handler: hole(a[0], ctx) } : { k: 'exhaustive' };
       else term = { k: 'run' };
     }
-    const site: MatchSite = { input: inputSyn(args[0]!, ctx), arms, terminal: term!, position, loc: locOf(terminal.node, ctx.file) };
+    const site: MatchSite = { input: inputSyn(args[0]!, ctx), arms, terminal: term ?? { k: 'none' }, position, loc: locOf(terminal.node, ctx.file) };
     const anchor = position === 'expression' ? tempAnchor(terminal) : null;
     const out = compileMatch(site, {
       fresh: (hint) => terminal.scope.generateUid(hint),
@@ -303,20 +322,29 @@ function inputSyn(p: NodePath, ctx: Ctx): Syn {
   return hole(p, ctx);
 }
 
+/** 같은 모듈의 const 패턴을 펼치는 중이면, 그 패턴을 쓰는 자리입니다. */
+type Inline = { use: NodePath; seen: Set<t.Node> } | null;
+
 /** 패턴 자리의 식을 Syn 으로 옮깁니다. P 해석은 코어가 합니다. */
-function patternSyn(p: NodePath, ctx: Ctx, inlining = false): Syn {
+function patternSyn(p: NodePath, ctx: Ctx, inl: Inline = null): Syn {
   const node = unwrap(p.node);
   const inner = unwrapPath(p);
   const lit = literalSyn(node);
   if (lit) return lit;
   if (t.isObjectExpression(node)) {
-    const props: { key: string; value: Syn }[] = [];
+    const props: Extract<Syn, { k: 'obj' }>['props'] = [];
     for (const prop of (inner as NodePath<t.ObjectExpression>).get('properties')) {
       const pn = prop.node;
       if (!t.isObjectProperty(pn)) return { k: 'unsupported', what: '객체 패턴의 스프레드·메서드', loc: locOf(pn, ctx.file) };
       const k = propKey(pn);
-      if (k === null) return { k: 'unsupported', what: '객체 패턴의 계산된 키', loc: locOf(pn, ctx.file) };
-      props.push({ key: k, value: patternSyn(prop.get('value') as NodePath, ctx, inlining) });
+      let key: string | { hole: number; facts: HoleFacts };
+      if (k !== null) key = k;
+      else {
+        const kh = inl ? inlineHole(prop.get('key') as NodePath, ctx, inl) : hole(prop.get('key') as NodePath, ctx);
+        if (kh.k !== 'hole') return { k: 'unsupported', what: '객체 패턴의 계산된 키', loc: locOf(pn, ctx.file) };
+        key = { hole: kh.id, facts: kh.facts };
+      }
+      props.push({ key, value: patternSyn(prop.get('value') as NodePath, ctx, inl) });
     }
     return { k: 'obj', props };
   }
@@ -324,27 +352,72 @@ function patternSyn(p: NodePath, ctx: Ctx, inlining = false): Syn {
     const items: Syn[] = [];
     for (const el of (inner as NodePath<t.ArrayExpression>).get('elements')) {
       if (!el.node) return { k: 'unsupported', what: '배열 패턴의 빈 자리', loc: locOf(node, ctx.file) };
-      items.push(el.isSpreadElement() ? { k: 'spread', arg: patternSyn(el.get('argument'), ctx, inlining) } : patternSyn(el, ctx, inlining));
+      items.push(el.isSpreadElement() ? { k: 'spread', arg: patternSyn(el.get('argument'), ctx, inl) } : patternSyn(el, ctx, inl));
     }
     return { k: 'arr', items };
   }
-  if (isPRooted(inner, ctx)) return pSyn(inner, ctx, inlining);
-  // 같은 모듈의 const 패턴은 원본 조각이 없을 때만 펼칩니다(함수가 있으면 갇힌 변수의 범위가 달라질 수 있음).
-  if (t.isIdentifier(node) && !inlining) {
+  if (isPRooted(inner, ctx)) return pSyn(inner, ctx, inl);
+  // 같은 모듈의 const 패턴은 펼칩니다. 안의 원본 조각은 쓰는 자리로 옮겨도 뜻이 같을 때만 복사해 씁니다(inlineHole).
+  if (t.isIdentifier(node)) {
     const binding = inner.scope.getBinding(node.name);
-    if (binding?.kind === 'const' && binding.path.isVariableDeclarator()) {
+    if (binding?.kind === 'const' && binding.path.isVariableDeclarator() && !inl?.seen.has(binding.path.node)) {
       const init = binding.path.get('init');
       if (init.node) {
-        const syn = patternSyn(init as NodePath, ctx, true);
-        if (!containsHole(syn)) return syn;
+        const next: Inline = { use: inl?.use ?? inner, seen: new Set([...(inl?.seen ?? []), binding.path.node]) };
+        const syn = patternSyn(init as NodePath, ctx, next);
+        if (!blocksInline(syn)) return syn;
       }
     }
   }
-  if (inlining) return { k: 'hole', id: -1, facts: { pure: true } };
+  if (inl) return inlineHole(p, ctx, inl);
   return hole(p, ctx);
 }
 
-function pSyn(p: NodePath, ctx: Ctx, inlining: boolean): Syn {
+/**
+ * const 패턴을 펼칠 때의 원본 조각입니다. 정의 자리의 조각을 쓰는 자리로 옮겨도 뜻이 같아야 합니다:
+ * - 함수 리터럴: 함수 밖 변수가 쓰는 자리에서도 같은 바인딩이어야 합니다(호출 때 읽으므로 재대입은 상관없음).
+ * - 그 밖의 순수 식: 쓰는 변수가 다시 대입되지 않고(정의 때 값 = 쓸 때 값), 쓰는 자리에서도 같은 바인딩이어야 합니다.
+ * 아니면 펼치지 않습니다(그러면 그 이름을 동적 패턴으로 봅니다).
+ */
+function inlineHole(p: NodePath, ctx: Ctx, inl: NonNullable<Inline>): Syn {
+  const g = globalLiteral(p);
+  if (g) return g;
+  const inner = unwrapPath(p);
+  const fn = inner.isArrowFunctionExpression() || inner.isFunctionExpression();
+  if (!fn && !isPure(p.node)) return { k: 'unsupported', what: '부작용 있는 조각' };
+  const sameFunction = p.getFunctionParent() === inl.use.getFunctionParent();
+  let safe = true;
+  const check = (q: NodePath) => {
+    const name = (q.node as t.Identifier).name;
+    const b = q.scope.getBinding(name);
+    if (fn && b && isWithin(b.scope.path, inner)) return;
+    if (inl.use.scope.getBinding(name) !== b) safe = false;
+    else if (!fn && b && !b.constant) safe = false;
+  };
+  if (inner.isIdentifier()) check(inner);
+  inner.traverse({
+    ReferencedIdentifier(q) { check(q as NodePath); },
+    ThisExpression(q) { if (!sameFunction && !q.findParent((f) => f.isFunction() && !f.isArrowFunctionExpression() && inner.isAncestor(f))) safe = false; },
+    Super() { safe = false; },
+    MetaProperty() { safe = false; },
+  });
+  if (!safe) return { k: 'unsupported', what: '옮기면 뜻이 달라지는 조각' };
+  return hole(p, ctx, true);
+}
+
+function blocksInline(s: Syn): boolean {
+  switch (s.k) {
+    case 'unsupported': return true;
+    case 'obj': return s.props.some((p) => blocksInline(p.value));
+    case 'arr': return s.items.some(blocksInline);
+    case 'spread': return blocksInline(s.arg);
+    case 'member': return blocksInline(s.obj);
+    case 'call': return blocksInline(s.callee) || s.args.some(blocksInline);
+    default: return false;
+  }
+}
+
+function pSyn(p: NodePath, ctx: Ctx, inlining: Inline): Syn {
   const n = p.node;
   if (t.isIdentifier(n)) return { k: 'P' };
   if (t.isMemberExpression(n)) {
@@ -392,29 +465,21 @@ function literalSyn(n: t.Node | null | undefined): Syn | null {
   return null;
 }
 
-function containsHole(s: Syn): boolean {
-  switch (s.k) {
-    case 'hole': case 'unsupported': return true;
-    case 'obj': return s.props.some((p) => containsHole(p.value));
-    case 'arr': return s.items.some(containsHole);
-    case 'spread': return containsHole(s.arg);
-    case 'member': return containsHole(s.obj);
-    case 'call': return containsHole(s.callee) || s.args.some(containsHole);
-    default: return false;
-  }
-}
 
-function hole(p: NodePath, ctx: Ctx): Syn {
+/** 원본 조각을 구멍으로 등록합니다. clone 이면(const 패턴 펼치기) 정의 자리를 건드리지 않게 복사본을 씁니다. */
+function hole(p: NodePath, ctx: Ctx, clone = false): Syn & { k: 'hole' } | Extract<Syn, { k: 'lit' }> {
   const node = p.node;
   const g = globalLiteral(p);
-  if (g) return g;
+  if (g) return g as Extract<Syn, { k: 'lit' }>;
   const id = ctx.next++;
-  ctx.holes.set(id, node);
+  const copy = clone ? t.cloneNode(node, true) : node;
+  ctx.holes.set(id, copy);
   const loc = locOf(node, ctx.file);
   if (loc) ctx.frames.set(key(loc), p);
   const inner = unwrapPath(p);
   const fn = inner.isArrowFunctionExpression() || inner.isFunctionExpression() ? fnFacts(inner, ctx) : undefined;
-  if (fn) ctx.fnPaths.set(id, inner as NodePath<t.Function>);
+  if (fn && !clone) ctx.fnPaths.set(id, inner as NodePath<t.Function>);
+  if (fn && clone) ctx.holes.set(fn.body.hole, (unwrap(copy) as t.ArrowFunctionExpression | t.FunctionExpression).body);
   let kind: ValueKind | undefined;
   const facts: HoleFacts = {
     pure: isPure(node),
@@ -429,7 +494,7 @@ function hole(p: NodePath, ctx: Ctx): Syn {
 }
 
 /** 가려지지 않은 전역 undefined·NaN·Infinity 는 리터럴로 바꿉니다. */
-function globalLiteral(p: NodePath): Syn | null {
+function globalLiteral(p: NodePath): Extract<Syn, { k: 'lit' }> | null {
   const n = unwrap(p.node);
   if (!t.isIdentifier(n) || p.scope.hasBinding(n.name, { noGlobals: true })) return null;
   if (n.name === 'undefined') return { k: 'lit', v: undefined };

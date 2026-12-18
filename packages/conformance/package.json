@@ -1,0 +1,21 @@
+{
+  "name": "@patty/conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch": "node scripts/fetch.ts && node scripts/annotate.ts",
+    "baseline": "vitest run --config vitest.baseline.ts",
+    "patty": "vitest run --config vitest.patty.ts",
+    "report": "node scripts/report.ts"
+  },
+  "dependencies": {
+    "@patty/unplugin": "workspace:*",
+    "ts-pattern": "5.9.2",
+    "typescript": "^5.9.0",
+    "vitest": "5.1.2",
+    "@patty/oxc": "workspace:*",
+    "@patty/types": "workspace:*",
+    "oxc-parser": "0.163.0"
+  }
+}

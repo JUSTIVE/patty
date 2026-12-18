@@ -77,6 +77,30 @@ importers:
         specifier: 5.9.2
         version: 5.9.2
 
+  packages/conformance:
+    dependencies:
+      '@patty/oxc':
+        specifier: workspace:*
+        version: link:../oxc
+      '@patty/types':
+        specifier: workspace:*
+        version: link:../types
+      '@patty/unplugin':
+        specifier: workspace:*
+        version: link:../unplugin
+      oxc-parser:
+        specifier: 0.163.0
+        version: 0.163.0
+      ts-pattern:
+        specifier: 5.9.2
+        version: 5.9.2
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2))
+
   packages/core:
     devDependencies:
       ts-pattern:

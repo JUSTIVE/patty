@@ -128,6 +128,33 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       for (const [x, m] of [[{ n: 3 }, 2], [{ n: 1 }, 2], [{}, 0]] as const) expect(ours.check(x, m)).toBe(ref.check(x, m));
     });
 
+    same('Pattern 별칭·종결 없는 문장 사슬', `
+      import { match, Pattern } from 'ts-pattern';
+      export function f(x: any) {
+        const log: unknown[] = [];
+        match(x).with(Pattern.number, (n) => { log.push(['num', n]); }).with(Pattern.string, (s) => { log.push(['str', s]); });
+        return log;
+      }
+    `);
+
+    same('키 순서(Reflect.ownKeys: 정수 키 먼저)와 심볼 키', `
+      import { match, P } from 'ts-pattern';
+      const S = Symbol('s');
+      export const f = (x: any) => match(x)
+        .with({ b: P.select('b'), 0: P.select('zero'), a: P.select('a') }, (s) => ['order', Object.keys(s)])
+        .with({ [S]: P.select() }, (v) => ['sym', v])
+        .otherwise(() => 'none');
+      export const g = (x: any) => f(x && typeof x === 'object' ? { ...x, [S]: x.type } : x);
+    `);
+
+    same('const 패턴 안의 함수는 옮겨도 뜻이 같을 때 펼칩니다', `
+      import { match, P } from 'ts-pattern';
+      const LIMIT = 3;
+      const isBig = P.when((n: unknown) => typeof n === 'number' && n > LIMIT);
+      const nullable = P.union(null, undefined);
+      export const f = (x: any) => match(x).with(isBig, () => 'big').with(nullable, () => 'nullish').with(P.not(nullable), () => 'other').exhaustive();
+    `);
+
     same('블록 본문 핸들러·exhaustive(handler)', `
       import { match, P } from 'ts-pattern';
       export function f(x: any) {
@@ -152,6 +179,23 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       expect(() => compile(frontend, `
         import { match } from 'ts-pattern';
         export const f = (x: any, pat: object) => match(x).with(pat, () => 1).otherwise(() => 0);
+      `)).toThrow(/PATTY002/);
+    });
+
+    it('const 패턴 안 함수가 쓰는 변수가 쓰는 자리에서 가려지면 펼치지 않습니다(PATTY002)', () => {
+      expect(() => compile(frontend, `
+        import { match, P } from 'ts-pattern';
+        const LIMIT = 3;
+        const isBig = P.when((n: number) => n > LIMIT);
+        export const f = (x: any, LIMIT: number) => match(x).with(isBig, () => 'big').otherwise(() => '-');
+      `)).toThrow(/PATTY002/);
+    });
+
+    it('[P.matcher] 를 구현한 클래스(정적 메서드 포함)는 함수가 아니라 사용자 matcher 로 봅니다(PATTY002)', () => {
+      expect(() => compile(frontend, `
+        import { match, P } from 'ts-pattern';
+        class Some { constructor(public value: unknown) {} static [P.matcher]() { return { match: (i: unknown) => ({ matched: i instanceof Some }) }; } }
+        export const f = (x: any) => match(x).with(Some, () => 'some').otherwise(() => '-');
       `)).toThrow(/PATTY002/);
     });
 

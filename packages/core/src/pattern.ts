@@ -33,7 +33,7 @@ export type Pat =
   | { t: 'typeof'; type: TypeofKind }
   | { t: 'nullish' }
   | { t: 'nonNullable' }
-  | { t: 'obj'; props: { key: string; p: Pat }[] }
+  | { t: 'obj'; props: { key: string | Ref; p: Pat }[] }
   | { t: 'tuple'; items: Pat[] }
   | { t: 'array'; p: Pat | null }
   /** 가변 길이 튜플 [...start, ...rest, ...end]. rest 는 가운데 조각 배열에 맞추는 패턴(P.array 계열)입니다. */
@@ -104,7 +104,7 @@ function evalSyn(syn: Syn, loc?: Loc): PVal {
     case 'lit':
       return pat({ t: 'lit', v: syn.v });
     case 'obj':
-      return pat({ t: 'obj', props: syn.props.map((p) => ({ key: p.key, p: normalizePattern(p.value, loc) })) });
+      return pat({ t: 'obj', props: ownKeysOrder(syn.props.map((p) => ({ key: objKey(p.key, loc), p: normalizePattern(p.value, loc) }))) });
     case 'arr': {
       const spreads = syn.items.filter((i) => i.k === 'spread');
       if (spreads.length === 0) return pat({ t: 'tuple', items: syn.items.map((i) => normalizePattern(i, loc)) });
@@ -145,6 +145,35 @@ function evalSyn(syn: Syn, loc?: Loc): PVal {
       return callee.recv ? callMethod(callee.recv, callee.name, syn.args, loc) : callP(callee.name, syn.args, loc);
     }
   }
+}
+
+function objKey(key: string | { hole: HoleId; facts: HoleFacts }, loc?: Loc): string | Ref {
+  if (typeof key === 'string') return key;
+  const ref: Ref = { id: key.hole, facts: key.facts };
+  // 심볼이 아닌 계산된 키는 값을 몰라 Reflect.ownKeys 순서(정수 키 먼저)를 정할 수 없습니다.
+  if (ref.facts.valueKind !== 'symbol') {
+    throw new PattyError('PATTY002', `계산된 키는 문자열 리터럴이나 심볼이어야 합니다(타입: ${ref.facts.valueKind ?? 'unknown'}).`, ref.facts.loc ?? loc);
+  }
+  return ref;
+}
+
+const INDEX = /^(0|[1-9]\d*)$/;
+
+/**
+ * ts-pattern 은 Reflect.ownKeys(pattern) 순서로 키를 맞춥니다: 배열 인덱스 같은 정수 키(오름차순) →
+ * 그 밖의 문자열 키(처음 나온 순서) → 심볼 키. 같은 키가 두 번 나오면 뒤의 값이 앞 자리를 씁니다.
+ */
+function ownKeysOrder(props: { key: string | Ref; p: Pat }[]): { key: string | Ref; p: Pat }[] {
+  const strings = new Map<string, Pat>();
+  const symbols: { key: Ref; p: Pat }[] = [];
+  for (const prop of props) {
+    if (typeof prop.key === 'string') strings.set(prop.key, prop.p);
+    else symbols.push({ key: prop.key, p: prop.p });
+  }
+  const isIndex = (k: string) => INDEX.test(k) && Number(k) < 2 ** 32 - 1;
+  const index = [...strings.keys()].filter(isIndex).sort((a, b) => Number(a) - Number(b));
+  const named = [...strings.keys()].filter((k) => !isIndex(k));
+  return [...[...index, ...named].map((k) => ({ key: k, p: strings.get(k)! })), ...symbols];
 }
 
 function dynamicValue(ref: Ref, loc?: Loc): Pat {

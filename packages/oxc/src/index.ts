@@ -204,7 +204,11 @@ class OxcFile {
         const v = moduleScope.set.get(s.local.name);
         if (!v) continue;
         if (s.type === 'ImportNamespaceSpecifier') this.namespaces.add(v);
-        else if (s.type === 'ImportSpecifier' && s.importKind !== 'type') this.importVars.set(v, s.imported.type === 'Identifier' ? s.imported.name : s.imported.value);
+        else if (s.type === 'ImportSpecifier' && s.importKind !== 'type') {
+          const exported = s.imported.type === 'Identifier' ? s.imported.name : s.imported.value;
+          // ts-pattern 은 P 를 Pattern 이라는 이름으로도 내보냅니다.
+          this.importVars.set(v, exported === 'Pattern' ? 'P' : exported);
+        }
       }
     }
     return this.importDecls.length > 0;
@@ -217,7 +221,8 @@ class OxcFile {
     }
     if (node?.type === 'MemberExpression' && !node.computed && node.object.type === 'Identifier' && node.property.type === 'Identifier') {
       const v = this.refs.get(node.object);
-      return node.property.name === name && !!v && this.namespaces.has(v);
+      const prop = node.property.name === 'Pattern' ? 'P' : node.property.name;
+      return prop === name && !!v && this.namespaces.has(v);
     }
     return false;
   }
@@ -275,12 +280,19 @@ class OxcFile {
   // ── 사슬 읽기 ─────────────────────────────────────────────────
 
   private readChain(match: N): { match: N; terminal: N; steps: { method: string; args: N[] }[]; ignored: boolean } {
+    // patty-ignore 는 사슬을 읽기 전에 봅니다(풀 수 없는 사슬에서 나는 에러도 피할 수 있게).
+    const firstStmt = this.statementOf(match);
+    if (this.ignoreBefore(match.start) || (!!firstStmt && this.ignoreBefore(firstStmt.start) && !this.nestedBetween(firstStmt, this.chainTop(match)))) {
+      return { match, terminal: match, steps: [], ignored: true };
+    }
     const steps: { method: string; args: N[] }[] = [];
     let cur = match;
     for (;;) {
       const member = this.parents.get(cur);
       const call = member && this.parents.get(member);
       if (member?.type !== 'MemberExpression' || member.object !== cur || member.computed || member.property.type !== 'Identifier' || call?.type !== 'CallExpression' || call.callee !== member) {
+        // 종결 메서드 없이 문장으로 끝난 사슬은 값을 버리므로, 맞는 핸들러만 부르면 됩니다.
+        if (steps.length > 0 && member?.type === 'ExpressionStatement') break;
         throw this.fail(cur, new PattyError('PATTY001', 'match 사슬이 .exhaustive()·.otherwise()·.run() 으로 끝나는 한 식이어야 합니다.'));
       }
       const method = member.property.name;
@@ -291,19 +303,28 @@ class OxcFile {
       if (method === 'exhaustive' || method === 'otherwise' || method === 'run') break;
       if (method !== 'with' && method !== 'when') throw this.fail(call, new PattyError('PATTY005', `지원하지 않는 메서드 .${method}() 입니다.`));
     }
-    const stmt = this.statementOf(cur);
-    const ignored = this.ignoreBefore(cur.start) || (!!stmt && this.ignoreBefore(stmt.start) && !this.nestedBetween(stmt, cur));
-    return { match, terminal: cur, steps, ignored };
+    return { match, terminal: cur, steps, ignored: false };
+  }
+
+  /** 사슬의 가장 바깥 호출입니다(종결 여부와 상관없이). */
+  private chainTop(match: N): N {
+    let cur = match;
+    for (;;) {
+      const member = this.parents.get(cur);
+      const call = member && this.parents.get(member);
+      if (member?.type === 'MemberExpression' && member.object === cur && call?.type === 'CallExpression' && call.callee === member) cur = call;
+      else return cur;
+    }
   }
 
   private ignoreBefore(pos: number): boolean {
     return this.comments.some((c) => c.end <= pos && /^\s*$/.test(this.code.slice(c.end, pos)) && IGNORE.test(c.value.trim()));
   }
 
+  /** 문장 주석은 그 문장의 가장 바깥 사슬들에만 적용합니다(다른 match 의 핸들러·패턴 안 사슬까지 건너뛰지 않음). */
   private nestedBetween(stmt: N, terminal: N): boolean {
     for (let p = this.parents.get(terminal); p && p !== stmt; p = this.parents.get(p)) {
       if (p.type === 'CallExpression' && this.isImported(p.callee, 'match')) return true;
-      if (isFunction(p)) return true;
     }
     return false;
   }
@@ -324,7 +345,7 @@ class OxcFile {
         else if (method === 'exhaustive') term = args[0] ? { k: 'exhaustive', handler: this.hole(args[0]) } : { k: 'exhaustive' };
         else term = { k: 'run' };
       }
-      const site: MatchSite = { input: this.inputSyn(match.arguments[0]), arms, terminal: term!, position, loc: this.loc(terminal.start) };
+      const site: MatchSite = { input: this.inputSyn(match.arguments[0]), arms, terminal: term ?? { k: 'none' }, position, loc: this.loc(terminal.start) };
       const anchor = position === 'expression' ? this.tempAnchor(terminal) : null;
       const out = compileMatch(site, {
         fresh: (hint) => this.fresh(hint),
@@ -391,17 +412,24 @@ class OxcFile {
     return this.hole(node);
   }
 
-  private patternSyn(node: N, inlining = false): Syn {
+  /** inl: 같은 모듈의 const 패턴을 펼치는 중이면, 그 패턴을 쓰는 자리입니다. */
+  private patternSyn(node: N, inl: { use: N; seen: Set<N> } | null = null): Syn {
     const n = unwrap(node);
     const lit = literalSyn(n);
     if (lit) return lit;
     if (n.type === 'ObjectExpression') {
-      const props: { key: string; value: Syn }[] = [];
+      const props: Extract<Syn, { k: 'obj' }>['props'] = [];
       for (const p of n.properties) {
         if (p.type !== 'Property' || p.kind !== 'init' || p.method) return { k: 'unsupported', what: '객체 패턴의 스프레드·메서드', loc: this.loc(p.start) };
         const k = propKey(p);
-        if (k === null) return { k: 'unsupported', what: '객체 패턴의 계산된 키', loc: this.loc(p.start) };
-        props.push({ key: k, value: this.patternSyn(p.value, inlining) });
+        let key: string | { hole: number; facts: HoleFacts };
+        if (k !== null) key = k;
+        else {
+          const kh = inl ? this.inlineHole(p.key, inl) : this.hole(p.key);
+          if (kh.k !== 'hole') return { k: 'unsupported', what: '객체 패턴의 계산된 키', loc: this.loc(p.start) };
+          key = { hole: kh.id, facts: kh.facts };
+        }
+        props.push({ key, value: this.patternSyn(p.value, inl) });
       }
       return { k: 'obj', props };
     }
@@ -409,24 +437,71 @@ class OxcFile {
       const items: Syn[] = [];
       for (const e of n.elements) {
         if (!e) return { k: 'unsupported', what: '배열 패턴의 빈 자리', loc: this.loc(n.start) };
-        items.push(e.type === 'SpreadElement' ? { k: 'spread', arg: this.patternSyn(e.argument, inlining) } : this.patternSyn(e, inlining));
+        items.push(e.type === 'SpreadElement' ? { k: 'spread', arg: this.patternSyn(e.argument, inl) } : this.patternSyn(e, inl));
       }
       return { k: 'arr', items };
     }
-    if (this.isPRooted(n)) return this.pSyn(n, inlining);
-    if (n.type === 'Identifier' && !inlining) {
+    if (this.isPRooted(n)) return this.pSyn(n, inl);
+    // 같은 모듈의 const 패턴은 펼칩니다. 안의 원본 조각은 쓰는 자리로 옮겨도 뜻이 같을 때만 씁니다(inlineHole).
+    if (n.type === 'Identifier') {
       const v = this.refs.get(n);
       const def = v?.defs[0];
-      if (def?.type === 'Variable' && def.parent?.kind === 'const' && def.node.init) {
-        const syn = this.patternSyn(def.node.init, true);
-        if (!containsHole(syn)) return syn;
+      if (def?.type === 'Variable' && def.parent?.kind === 'const' && def.node.init && !inl?.seen.has(def.node)) {
+        const next = { use: inl?.use ?? n, seen: new Set([...(inl?.seen ?? []), def.node]) };
+        const syn = this.patternSyn(def.node.init, next);
+        if (!blocksInline(syn)) return syn;
       }
     }
-    if (inlining) return { k: 'hole', id: -1, facts: { pure: true } };
+    if (inl) return this.inlineHole(node, inl);
     return this.hole(node);
   }
 
-  private pSyn(n: N, inlining: boolean): Syn {
+  /**
+   * const 패턴을 펼칠 때의 원본 조각입니다(Babel 프런트엔드와 같은 규칙).
+   * 함수 리터럴은 함수 밖 변수가 쓰는 자리에서도 같은 바인딩이어야 하고,
+   * 그 밖의 순수 식은 쓰는 변수가 const(또는 import)이고 쓰는 자리에서도 같은 바인딩이어야 합니다.
+   */
+  private inlineHole(node: N, inl: { use: N }): Syn {
+    const n = unwrap(node);
+    if (n.type === 'Identifier' && !this.refs.get(n) && ['undefined', 'NaN', 'Infinity'].includes(n.name)) return this.hole(node);
+    const fn = n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression';
+    if (!fn && !isPure(node)) return { k: 'unsupported', what: '부작용 있는 조각' };
+    const useScope = this.scopeOf(inl.use);
+    const sameFunction = this.functionOf(node) === this.functionOf(inl.use);
+    const refs: { name: string; resolved: Variable | null }[] = [];
+    if (fn) {
+      const scope = this.sm.acquire(n);
+      for (const r of scope?.through ?? []) refs.push({ name: r.identifier.name, resolved: r.resolved });
+      let usesThis = false;
+      walk(n.body, (m) => { if (m.type === 'ThisExpression' || m.type === 'Super' || m.type === 'MetaProperty') usesThis = true; },
+        (m) => m.type === 'FunctionExpression' || m.type === 'FunctionDeclaration');
+      if (n.type === 'ArrowFunctionExpression' && usesThis && !sameFunction) return { k: 'unsupported', what: 'this' };
+    } else {
+      let bad = false;
+      walk(n, (m) => {
+        if (m.type === 'Identifier' && this.refs.has(m)) refs.push({ name: m.name, resolved: this.refs.get(m)! });
+        if (m.type === 'ThisExpression' && !sameFunction) bad = true;
+      });
+      if (bad) return { k: 'unsupported', what: 'this' };
+      for (const r of refs) {
+        const def = r.resolved?.defs[0];
+        if (r.resolved && !(def?.type === 'ImportBinding' || (def?.type === 'Variable' && def.parent?.kind === 'const'))) return { k: 'unsupported', what: '다시 대입될 수 있는 변수' };
+      }
+    }
+    for (const r of refs) if (resolveName(useScope, r.name) !== r.resolved) return { k: 'unsupported', what: '쓰는 자리에서 다른 바인딩' };
+    return this.hole(node, true);
+  }
+
+  /** 노드를 품는 가장 안쪽 스코프입니다. */
+  private scopeOf(node: N): Scope | null {
+    for (let cur: N | undefined = node; cur; cur = this.parents.get(cur)) {
+      const scope = this.sm.acquire(cur, true);
+      if (scope) return scope;
+    }
+    return this.sm.globalScope;
+  }
+
+  private pSyn(n: N, inlining: { use: N; seen: Set<N> } | null): Syn {
     if (n.type === 'Identifier') return { k: 'P' };
     if (n.type === 'MemberExpression') {
       if (this.isImported(n, 'P')) return { k: 'P' };
@@ -450,7 +525,8 @@ class OxcFile {
     }
   }
 
-  private hole(node: N): Syn {
+  /** inlined: const 패턴을 펼친 조각이라 식 본문 인라인(매개변수 이름 바꾸기) 대상이 아닙니다. */
+  private hole(node: N, inlined = false): Syn {
     const n = unwrap(node);
     if (n.type === 'Identifier' && !this.refs.get(n)) {
       if (n.name === 'undefined') return { k: 'lit', v: undefined };
@@ -461,7 +537,7 @@ class OxcFile {
     this.holes.set(id, { start: node.start, end: node.end, expr: true });
     this.holeNodes.set(id, node);
     const fn = isFunction(n) && (n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression') ? this.fnFacts(n) : undefined;
-    if (fn) this.fnNodes.set(id, n);
+    if (fn && !inlined) this.fnNodes.set(id, n);
     let kind: ValueKind | undefined;
     const self = this;
     const facts: HoleFacts = {
@@ -763,16 +839,25 @@ function propKey(p: N): string | null {
   return null;
 }
 
-function containsHole(s: Syn): boolean {
+function blocksInline(s: Syn): boolean {
   switch (s.k) {
-    case 'hole': case 'unsupported': return true;
-    case 'obj': return s.props.some((p) => containsHole(p.value));
-    case 'arr': return s.items.some(containsHole);
-    case 'spread': return containsHole(s.arg);
-    case 'member': return containsHole(s.obj);
-    case 'call': return containsHole(s.callee) || s.args.some(containsHole);
+    case 'unsupported': return true;
+    case 'obj': return s.props.some((p) => blocksInline(p.value));
+    case 'arr': return s.items.some(blocksInline);
+    case 'spread': return blocksInline(s.arg);
+    case 'member': return blocksInline(s.obj);
+    case 'call': return blocksInline(s.callee) || s.args.some(blocksInline);
     default: return false;
   }
+}
+
+/** 스코프에서 위로 올라가며 이름을 찾습니다(전역에 없으면 null). */
+function resolveName(scope: Scope | null, name: string): Variable | null {
+  for (let s = scope; s; s = s.upper) {
+    const v = s.set.get(name);
+    if (v) return v;
+  }
+  return null;
 }
 
 function isPure(node: N): boolean {

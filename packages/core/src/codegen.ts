@@ -130,6 +130,9 @@ class Gen {
     if (site.position === 'expression' && !this.opts.exprTemps && hasAwaitOrYield(site)) {
       throw new PattyError('PATTY006', '매개변수 기본값·클래스 필드 안의 match 는 함수로 감싸야 하는데, `await`·`yield` 가 있어 감쌀 수 없습니다. 함수 본문의 `const x = match(...)` 문장으로 꺼내세요.', site.loc);
     }
+    if (site.terminal.k === 'none' && site.position !== 'statement') {
+      throw new PattyError('PATTY001', '.exhaustive()·.otherwise()·.run() 없이 끝난 match 의 값은 ts-pattern 의 사슬 객체라 컴파일할 수 없습니다. 값을 버리는 문장으로 쓰거나 종결 메서드를 붙이세요.', site.loc);
+    }
     if (site.position === 'expression' && this.opts.exprTemps) return this.runExpr();
     const mode: HandlerMode = site.position === 'assign' ? 'assign' : site.position === 'statement' ? 'statement' : 'return';
     if (mode === 'assign') this.resultVar = this.opts.fresh('result');
@@ -171,7 +174,7 @@ class Gen {
         const name = this.opts.fresh('arg');
         impure.push([name, holeName(s.id)]);
         this.refs.set(s.id, name);
-      } else if (s.k === 'obj') s.props.forEach((x) => visit(x.value));
+      } else if (s.k === 'obj') s.props.forEach((x) => { if (typeof x.key !== 'string') visit({ k: 'hole', id: x.key.hole, facts: x.key.facts }); visit(x.value); });
       else if (s.k === 'arr') s.items.forEach(visit);
       else if (s.k === 'spread') visit(s.arg);
       else if (s.k === 'member') visit(s.obj);
@@ -330,7 +333,7 @@ class Gen {
             this.refs.set(s.id, name);
           }
           break;
-        case 'obj': s.props.forEach((p) => visit(p.value)); break;
+        case 'obj': s.props.forEach((p) => { if (typeof p.key !== 'string') visit({ k: 'hole', id: p.key.hole, facts: p.key.facts }); visit(p.value); }); break;
         case 'arr': s.items.forEach(visit); break;
         case 'spread': visit(s.arg); break;
         case 'member': visit(s.obj); break;
@@ -351,7 +354,7 @@ class Gen {
     }
     cur = [];
     const t = this.site.terminal;
-    if (t.k !== 'run') visit(t.handler);
+    if (t.k !== 'run' && t.k !== 'none') visit(t.handler);
     this.evals.push(cur);
   }
 
@@ -479,6 +482,8 @@ class Gen {
 
   private terminal(mode: HandlerMode): string {
     const t = this.site.terminal;
+    // 종결 없는 사슬(문장 자리): 맞는 갈래가 없으면 아무것도 하지 않습니다.
+    if (t.k === 'none') return '';
     const tuple = this.input.tuple;
     const whole: HArg = { code: () => this.inputWhole(), tuple };
     // 핸들러 매개변수가 입력 선언과 같은 블록에 놓이면 TDZ 가 생기므로 블록으로 감쌉니다.
@@ -748,7 +753,7 @@ class Gen {
       case 'guard': return !!p.fn.facts.fn?.closed;
       case 'instanceOf': return false;
       case 'check': return p.args.every((a) => a.k === 'lit');
-      case 'obj': return p.props.every((x) => this.hoistable(x.p));
+      case 'obj': return p.props.every((x) => typeof x.key === 'string' && this.hoistable(x.p));
       case 'tuple': return p.items.every((x) => this.hoistable(x));
       case 'and': case 'or': return p.ps.every((x) => this.hoistable(x));
       case 'not': case 'optional': case 'shape': return this.hoistable(p.p);
@@ -768,9 +773,11 @@ class Gen {
     const parts: string[] = [];
     if (!v.obj) parts.push(`typeof ${v.code} === "object" && ${v.code} !== null`);
     for (const { key, p: sub } of p.props) {
+      const k = typeof key === 'string' ? JSON.stringify(key) : this.ref(key);
+      const read = typeof key === 'string' ? access(v.code, key) : `${v.code}[${k}]`;
       // ts-pattern: (k in value || isOptional(sub)) && matchPattern(sub, value[k])
-      if (sub.t !== 'optional' && !rejectsUndefined(sub)) parts.push(`${JSON.stringify(key)} in ${v.code}`);
-      parts.push(this.child(sub, access(v.code, key), sink));
+      if (sub.t !== 'optional' && !rejectsUndefined(sub)) parts.push(`${k} in ${v.code}`);
+      parts.push(this.child(sub, read, sink));
     }
     return parts;
   }
@@ -972,7 +979,7 @@ function hasAwaitOrYield(site: MatchSite): boolean {
   const visit = (s: Syn | undefined) => {
     if (!s || found) return;
     if (s.k === 'hole') found ||= !!s.facts.hasAwaitOrYield;
-    else if (s.k === 'obj') s.props.forEach((p) => visit(p.value));
+    else if (s.k === 'obj') s.props.forEach((p) => { if (typeof p.key !== 'string') visit({ k: 'hole', id: p.key.hole, facts: p.key.facts }); visit(p.value); });
     else if (s.k === 'arr') s.items.forEach(visit);
     else if (s.k === 'spread') visit(s.arg);
     else if (s.k === 'member') visit(s.obj);
@@ -983,7 +990,7 @@ function hasAwaitOrYield(site: MatchSite): boolean {
     if (a.k === 'with') { a.patterns.forEach(visit); visit(a.guard); visit(a.handler); }
     else { visit(a.pred); visit(a.handler); }
   }
-  if (site.terminal.k !== 'run') visit(site.terminal.handler);
+  if (site.terminal.k !== 'run' && site.terminal.k !== 'none') visit(site.terminal.handler);
   return found;
 }
 
