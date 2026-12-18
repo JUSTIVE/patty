@@ -1,0 +1,28 @@
+{
+  "name": "@patty/unplugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./vite": "./src/vite.ts",
+    "./rollup": "./src/rollup.ts",
+    "./esbuild": "./src/esbuild.ts",
+    "./webpack": "./src/webpack.ts",
+    "./rspack": "./src/rspack.ts"
+  },
+  "scripts": { "test": "vitest run" },
+  "dependencies": {
+    "@babel/core": "8.1.8",
+    "@patty/babel": "workspace:*",
+    "@patty/core": "workspace:*",
+    "@patty/oxc": "workspace:*",
+    "@patty/types": "workspace:*",
+    "unplugin": "3.8.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "ts-pattern": "5.9.2",
+    "vite": "8.4.4"
+  }
+}

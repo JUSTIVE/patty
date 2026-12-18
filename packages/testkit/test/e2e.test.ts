@@ -92,6 +92,24 @@ describe.each(FRONTENDS)('%s', (frontend) => {
         .otherwise(([, t]) => 'other:' + t);
     `);
 
+    same('식 자리 임시 변수: for 머리·문장 하나 자리·라벨', `
+      import { match, P } from 'ts-pattern';
+      export function f(x: any) {
+        const out: unknown[] = [];
+        for (let i = [match(x).with(P.number, (n) => n).otherwise(() => 0)][0]; i < 3; i++) out.push(i);
+        if (x) out.push([match(x).with(P.string, (s) => s.length).otherwise(() => -1)][0]);
+        outer: for (const k of [1, 2]) {
+          for (const j of [1, 2]) {
+            if ([match(j).with(2, () => true).otherwise(() => false)][0]) continue outer;
+            out.push(k * j);
+          }
+        }
+        const g = (y: any): any => [match(y).with(P.number.gt(0), (n) => g(n - 1)).otherwise(() => 'done')][0];
+        out.push(g(typeof x === 'number' ? Math.min(x, 5) : 0));
+        return out;
+      }
+    `);
+
     same('블록 본문 핸들러·exhaustive(handler)', `
       import { match, P } from 'ts-pattern';
       export function f(x: any) {
