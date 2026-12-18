@@ -82,6 +82,9 @@ importers:
       '@patty/oxc':
         specifier: workspace:*
         version: link:../oxc
+      '@patty/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@patty/types':
         specifier: workspace:*
         version: link:../types
@@ -129,6 +132,8 @@ importers:
         specifier: 5.9.2
         version: 5.9.2
 
+  packages/runtime: {}
+
   packages/testkit:
     dependencies:
       '@babel/core':
@@ -146,6 +151,9 @@ importers:
       '@patty/oxc':
         specifier: workspace:*
         version: link:../oxc
+      '@patty/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@patty/types':
         specifier: workspace:*
         version: link:../types
@@ -186,6 +194,9 @@ importers:
         specifier: 3.8.0
         version: 3.8.0(esbuild@0.28.2)(rolldown@1.5.1)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2))
     devDependencies:
+      '@patty/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

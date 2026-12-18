@@ -7,7 +7,7 @@
  * - 이 컴파일러는 "실패하면 갈래 전체가 실패하는 자리"(final)에서는 옮기는 단계를 생략하고 바로 씁니다. 실패한 갈래의 값은 읽히지 않기 때문입니다.
  */
 import { PattyError } from './diagnostics.ts';
-import { ANON, type Arg, dynamicKeys, normalizePattern, type Pat, type Ref, rejectsUndefined, selectionKeys, writeKeys } from './pattern.ts';
+import { ANON, type Arg, dynamicKeys, hasRuntimeKeys, normalizePattern, type Pat, type Ref, rejectsUndefined, selectionKeyParts, selectionKeys, writeKeys } from './pattern.ts';
 import { type Arm, bodyName, type FnFacts, holeName, type HoleId, type Loc, type MatchSite, type Param, type Syn } from './syntax.ts';
 
 export interface CompileOptions {
@@ -25,6 +25,11 @@ export interface CompileOptions {
    * 없으면 식 자리의 핸들러는 호출합니다.
    */
   renameParam?(fnHole: HoleId, name: string): string;
+  /**
+   * @patty/runtime 의 도우미를 가리키는 식별자를 돌려줍니다(프런트엔드가 import 를 더함).
+   * 없으면 런타임 값 패턴은 빌드 에러(PATTY002)입니다.
+   */
+  runtime?(name: 'matchPattern' | 'getSelectionKeys' | 'isOptional'): string;
 }
 
 export interface CompileOutput {
@@ -40,6 +45,8 @@ export interface CompileOutput {
   temps?: string[];
   /** 모듈 최상위에 둘 선언입니다(갇힌 변수가 없는 술어 함수). */
   hoisted: string[];
+  /** 런타임 도우미로 맞추는 조각의 위치입니다(빌드 끝 요약에 씀). */
+  runtime?: Loc[];
 }
 
 /** 패턴을 맞출 값입니다. `code` 는 부작용 없이 여러 번 읽어도 되는 식입니다. */
@@ -61,6 +68,8 @@ interface Sink {
    * 없으면 commitObj 가 키마다 있는지 보고 write 로 옮깁니다(순서 무관한 저장소).
    */
   merge?(obj: string): string;
+  /** 키가 실행할 때 정해지는 쓰기(키·값 모두 식)입니다. 순서를 지키는 저장소만 있습니다. */
+  writeDyn?(key: string, value: string): string;
 }
 
 const DISCARD: Sink = { final: true, write: () => null };
@@ -116,6 +125,7 @@ class Gen {
   /** 갈래별(마지막은 종결)로 평가해야 하는 부작용 있는 인자 대입문입니다. */
   private evals: string[][] = [];
   private helpers = new Map<string, string>();
+  private runtimeLocs: Loc[] = [];
 
   private site: MatchSite;
   private opts: CompileOptions;
@@ -162,7 +172,7 @@ class Gen {
         code = `${this.label}: {\n${stmts}\n}`;
         break;
     }
-    return { code, resultVar: this.resultVar, hoisted: this.hoisted };
+    return { code, resultVar: this.resultVar, hoisted: this.hoisted, runtime: this.runtimeLocs };
   }
 
   isMatching(pattern: Syn, withValue: boolean): CompileOutput {
@@ -188,11 +198,11 @@ class Gen {
     if (!impure.length && this.hoistable(p)) {
       const name = this.opts.fresh('isMatching');
       this.hoisted.push(`function ${name}(${v}) {\n${body}\n}`);
-      return { code: withValue ? `${name}(${input})` : name, hoisted: this.hoisted };
+      return { code: withValue ? `${name}(${input})` : name, hoisted: this.hoisted, runtime: this.runtimeLocs };
     }
     const fn = `(${v}) => {\n${body}\n}`;
     const made = impure.length ? `((${impure.map(([n]) => n).join(', ')}) => ${fn})(${impure.map(([, h]) => h).join(', ')})` : `(${fn})`;
-    return { code: withValue ? `${made}(${input})` : made, hoisted: this.hoisted };
+    return { code: withValue ? `${made}(${input})` : made, hoisted: this.hoisted, runtime: this.runtimeLocs };
   }
 
   /**
@@ -218,7 +228,7 @@ class Gen {
     }
     const temps = [...head.map(([n]) => n), ...this.lets];
     const assigns = head.map(([n, v]) => `${n} = ${v}`);
-    return { code: `(${[...assigns, chain].join(', ')})`, temps, hoisted: this.hoisted };
+    return { code: `(${[...assigns, chain].join(', ')})`, temps, hoisted: this.hoisted, runtime: this.runtimeLocs };
   }
 
   private armExpr(arm: Arm, tail: string[]): { parts: string[]; body: string } {
@@ -423,7 +433,7 @@ class Gen {
           ? { code: () => exprs.get(ANON)! }
           : { code: () => `{ ${keys.map((k) => `${JSON.stringify(k)}: ${exprs.get(k)}`).join(', ')} }`, vars: exprs };
       }
-    } else if (pats.every((p) => selectionKeys(p).length === 0)) {
+    } else if (pats.every((p) => selectionKeyParts(p).length === 0)) {
       // (선택이 없는 여러 패턴)
       parts = [pats.map((p) => paren(this.cond(p, input, DISCARD))).join(' || ')];
       sel = null;
@@ -436,6 +446,7 @@ class Gen {
         final: false,
         write: (k, v) => `${access(o, k)} = ${v}, ${h} = true`,
         merge: (l) => `${h} = ${this.helper('merge')}(${o}, ${l}) || ${h}`,
+        writeDyn: (k, v) => `${o}[${k}] = ${v}, ${h} = true`,
       };
       parts = [`(${o} = {}, ${h} = false, ${pats.map((p) => paren(this.cond(p, input, sink))).join(' || ')})`];
       sel = { code: () => `${h} ? (${JSON.stringify(ANON)} in ${o} ? ${o}[${JSON.stringify(ANON)}] : ${o}) : ${this.inputWhole()}` };
@@ -547,6 +558,10 @@ class Gen {
         return litCond(v.code, p.v);
       case 'value':
         return p.eq === '===' ? `${v.code} === ${this.ref(p.ref)}` : `Object.is(${v.code}, ${this.ref(p.ref)})`;
+      case 'runtime':
+        return this.runtimeMatch(p.ref, v, sink);
+      case 'ifDefined':
+        return `(${this.ref(p.ref)} === void 0 || ${paren(this.cond(p.p, v, sink))})`;
       case 'typeof':
         return `typeof ${v.code} === "${p.type}"`;
       case 'nullish':
@@ -636,7 +651,7 @@ class Gen {
     const hoist = subs.every((q) => this.hoistable(q));
     // 원소마다 쓰는 키가 달라질 수 있으면(안에 set·map·record, 또는 순서가 갈리는 가변 튜플) ts-pattern 처럼
     // 키별 배열을 담은 객체에 쓰고(처음 쓸 때 배열을 만듦), 쓴 순서대로 옮깁니다.
-    const ordered = keys.length > 0 && (subs.some(dynamicKeys) || sourceKeys.join('\0') !== keys.join('\0'));
+    const ordered = (keys.length > 0 || subs.some(hasRuntimeKeys)) && sink !== DISCARD && (subs.some(dynamicKeys) || sourceKeys.join('\0') !== keys.join('\0'));
     if (ordered) return this.loopOrdered(kind, coll, subs, sink, hoist, sourceKeys);
     const local = new Map(keys.map((k) => [k, this.tmp('arr')]));
     const params = keys.map((k) => (hoist ? this.opts.fresh(`l_${safe(k)}`) : local.get(k)!));
@@ -679,6 +694,7 @@ class Gen {
       final: false,
       write: (k, val) => `(${param}[${JSON.stringify(k)}] || (${param}[${JSON.stringify(k)}] = [])).push(${val})`,
       merge: (l) => `${this.helper('push')}(${param}, ${l})`,
+      writeDyn: (k, val) => `(${param}[${k}] || (${param}[${k}] = [])).push(${val})`,
     };
     const outer = this.lets;
     if (hoist) this.lets = [];
@@ -695,7 +711,11 @@ class Gen {
       call = `((${a}) => {\n${body}\nreturn true;\n})(${coll})`;
     }
     // 빈 배열 P.array 만 모든 키를 소스 순서로 [] 로 둡니다.
-    const empty = `{ ${sourceKeys.map((k) => `${JSON.stringify(k)}: []`).join(', ')} }`;
+    const sub: Pat = { t: 'and', ps: subs };
+    const k = this.opts.fresh('k');
+    const empty = hasRuntimeKeys(sub)
+      ? `Object.fromEntries(${this.keysExpr(sub)}.map((${k}) => [${k}, []]))`
+      : `{ ${sourceKeys.map((k) => `${JSON.stringify(k)}: []`).join(', ')} }`;
     const init = kind === 'array' ? `${obj} = ${coll}.length === 0 ? ${empty} : {}` : `${obj} = {}`;
     return `(${init}, ${call}) && ${commitObj(sink, obj, writeKeys({ t: 'and', ps: subs }))}`;
   }
@@ -749,7 +769,7 @@ class Gen {
   /** 패턴이 모듈 최상위에서도 뜻이 같은지: 원본 조각이 없거나 모두 닫힌 함수입니다. */
   private hoistable(p: Pat): boolean {
     switch (p.t) {
-      case 'value': return false;
+      case 'value': case 'runtime': case 'ifDefined': return false;
       case 'guard': return !!p.fn.facts.fn?.closed;
       case 'instanceOf': return false;
       case 'check': return p.args.every((a) => a.k === 'lit');
@@ -776,7 +796,9 @@ class Gen {
       const k = typeof key === 'string' ? JSON.stringify(key) : this.ref(key);
       const read = typeof key === 'string' ? access(v.code, key) : `${v.code}[${k}]`;
       // ts-pattern: (k in value || isOptional(sub)) && matchPattern(sub, value[k])
-      if (sub.t !== 'optional' && !rejectsUndefined(sub)) parts.push(`${k} in ${v.code}`);
+      // 런타임 조각은 optional 인지 실행할 때 압니다.
+      if (sub.t === 'runtime' && this.opts.runtime) parts.push(`(${k} in ${v.code} || ${this.opts.runtime('isOptional')}(${this.ref(sub.ref)}))`);
+      else if (sub.t !== 'optional' && !rejectsUndefined(sub)) parts.push(`${k} in ${v.code}`);
       parts.push(this.child(sub, read, sink));
     }
     return parts;
@@ -828,13 +850,40 @@ class Gen {
   private buffered(p: Pat, sink: Sink, body: (s: Sink) => string): string {
     // 맞았을 때 지역 저장소에 쓰인 순서대로 옮깁니다.
     const keys = writeKeys(p);
-    if (sink.final || keys.length === 0) return body(sink);
+    if (sink.final || selectionKeyParts(p).length === 0) return body(sink);
     const local = new Map(keys.map((k) => [k, this.tmp('l')]));
     if (!dynamicKeys(p)) return and([body(varSink(local, false)), commit(sink, keys, local)]);
     // 안에 set·map·record 가 있으면 어떤 키를 어떤 순서로 쓸지 실행에 따라 다릅니다.
     // ts-pattern 처럼 지역 선택 객체에 쓰고, 맞으면 쓴 키만 쓴 순서대로 옮깁니다.
     const obj = this.tmp('sels');
     return and([`(${obj} = {}, true)`, body(objSink(obj, () => this.helper('merge'))), commitObj(sink, obj, keys)]);
+  }
+
+  /** 런타임 값 패턴을 @patty/runtime 의 matchPattern 으로 맞춥니다. 고른 값은 키가 실행 때 정해집니다. */
+  private runtimeMatch(ref: Ref, v: V, sink: Sink): string {
+    if (!this.opts.runtime) {
+      throw new PattyError('PATTY002', `빌드 때 모양을 알 수 없는 패턴입니다(타입: ${ref.facts.valueKind ?? 'unknown'}).`, ref.facts.loc ?? this.site.loc);
+    }
+    if (ref.facts.loc) this.runtimeLocs.push(ref.facts.loc);
+    const fn = this.opts.runtime('matchPattern');
+    if (sink === DISCARD) return `${fn}(${this.ref(ref)}, ${v.code})`;
+    if (!sink.writeDyn) throw new Error('patty: 런타임 패턴의 선택을 받을 저장소가 순서를 지키지 않습니다');
+    const k = this.opts.fresh('k');
+    const x = this.opts.fresh('x');
+    return `${fn}(${this.ref(ref)}, ${v.code}, (${k}, ${x}) => {\n${sink.writeDyn(k, x)};\n})`;
+  }
+
+  /** getSelectionKeys 순서의 키 배열 식입니다(런타임 조각은 실행 때 그 키를 구함). */
+  private keysExpr(p: Pat): string {
+    const parts = selectionKeyParts(p);
+    return `[${parts.map((x) => (typeof x === 'string' ? JSON.stringify(x) : `...${this.opts.runtime!('getSelectionKeys')}(${this.ref(x)})`)).join(', ')}]`;
+  }
+
+  /** 패턴의 모든 선택 키(getSelectionKeys 순서)에 같은 값을 쓰는 식입니다. */
+  private forKeys(p: Pat, sink: Sink, value: string): string {
+    if (!sink.writeDyn) throw new Error('patty: 런타임 키를 쓸 저장소가 순서를 지키지 않습니다');
+    const k = this.opts.fresh('k');
+    return `(${this.keysExpr(p)}.forEach((${k}) => {\n${sink.writeDyn(k, value)};\n}), true)`;
   }
 
   /** 선택 옮기기 도우미(모듈 최상위 함수)입니다. 모듈마다 한 번 만듭니다. */
@@ -852,7 +901,10 @@ class Gen {
 
   private optional(sub: Pat, v: V, sink: Sink): string {
     const keys = selectionKeys(sub);
-    const undef = keys.length === 0 ? 'true' : `(${keys.map((k) => sink.write(k, 'void 0')).filter((x) => x !== null).join(', ') || 'void 0'}, true)`;
+    // undefined 면 getSelectionKeys(pattern) 의 모든 키를 undefined 로 씁니다(런타임 조각의 키는 실행 때 얻음).
+    const undef = sink === DISCARD || selectionKeyParts(sub).length === 0 ? 'true'
+      : hasRuntimeKeys(sub) ? this.forKeys(sub, sink, 'void 0')
+      : `(${keys.map((k) => sink.write(k, 'void 0')).filter((x) => x !== null).join(', ') || 'void 0'}, true)`;
     const matched = this.buffered(sub, sink, (s) => this.cond(sub, v, s));
     return `(${v.code} === void 0 ? ${undef} : ${paren(matched)})`;
   }
@@ -862,7 +914,15 @@ class Gen {
    * 대안끼리는 같은 저장소를 써서 실패한 대안의 선택이 남습니다(ts-pattern 과 같음).
    */
   private or(ps: Pat[], keys: string[], v: V, sink: Sink): string {
-    if (keys.length === 0 || sink === DISCARD) return ps.map((q) => paren(this.cond(q, v, DISCARD))).join(' || ');
+    const union: Pat = { t: 'or', ps };
+    if (selectionKeyParts(union).length === 0 || sink === DISCARD) return ps.map((q) => paren(this.cond(q, v, DISCARD))).join(' || ');
+    if (hasRuntimeKeys(union)) {
+      // 런타임 조각의 키까지 실행할 때 모아 지역 선택 객체를 undefined 로 채운 뒤 대안을 맞춥니다.
+      const obj = this.tmp('u');
+      const local = objSink(obj, () => this.helper('merge'));
+      const init = `(${obj} = {}, ${this.forKeys(union, local, 'void 0')})`;
+      return and([`(${init}, ${ps.map((q) => paren(this.cond(q, v, local))).join(' || ')})`, commitObj(sink, obj, keys)]);
+    }
     if (sink.final) {
       const view: Sink = { final: false, write: sink.write };
       const init = keys.map((k) => sink.write(k, 'void 0')).join(', ');
@@ -877,7 +937,12 @@ class Gen {
 
 /** 지역 선택 객체에 쓰는 저장소입니다(쓴 순서를 지킴). */
 function objSink(obj: string, merge: () => string): Sink {
-  return { final: false, write: (k, v) => `${access(obj, k)} = ${v}`, merge: (l) => `${merge()}(${obj}, ${l})` };
+  return {
+    final: false,
+    write: (k, v) => `${access(obj, k)} = ${v}`,
+    merge: (l) => `${merge()}(${obj}, ${l})`,
+    writeDyn: (k, v) => `${obj}[${k}] = ${v}`,
+  };
 }
 
 /** 지역 선택 객체 obj(실제로 쓴 키만)를 바깥 저장소로 옮깁니다. */
@@ -936,7 +1001,8 @@ function lazyKeys(p: Pat): Set<string> {
 
 function callsUser(p: Pat): boolean {
   switch (p.t) {
-    case 'guard': case 'instanceOf': return true;
+    case 'guard': case 'instanceOf': case 'runtime': return true;
+    case 'ifDefined': return callsUser(p.p);
     case 'obj': return p.props.some((x) => callsUser(x.p));
     case 'tuple': return p.items.some(callsUser);
     case 'and': case 'or': return p.ps.some(callsUser);
@@ -951,7 +1017,7 @@ function callsUser(p: Pat): boolean {
 
 function singleUse(p: Pat): boolean {
   switch (p.t) {
-    case 'any': case 'typeof': case 'nullish': case 'nonNullable': case 'value': case 'guard': case 'instanceOf':
+    case 'any': case 'typeof': case 'nullish': case 'nonNullable': case 'value': case 'guard': case 'instanceOf': case 'runtime':
       return true;
     case 'lit':
       return !(typeof p.v === 'number' && Number.isNaN(p.v));

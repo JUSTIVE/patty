@@ -18,8 +18,11 @@ const require_ = createRequire(import.meta.url);
 export const FILE = join(import.meta.dirname, '..', 'test', 'virtual', 'case.ts');
 
 /** 소스를 프런트엔드로 바꾼 TS 출력입니다(타입 표기 남음). */
+// 언어 서비스는 만들기가 비싸므로 하나를 두고 파일 내용만 바꿉니다(번들러 연결과 같은 방식).
+const typeProvider = createTypeProvider({ files: { [FILE]: '' } });
+
 export function pattyOutput(frontend: Exclude<Frontend, 'none'>, source: string): { code: string; compiled: number; ignored: { line: number }[] } {
-  const typeProvider = createTypeProvider({ files: { [FILE]: source } });
+  typeProvider.setFile(FILE, source);
   if (frontend === 'oxc') {
     const r = oxcTransform(FILE, source, { typeProvider: () => typeProvider });
     return r ? { code: r.code, compiled: r.compiled, ignored: r.ignored } : { code: source, compiled: 0, ignored: [] };

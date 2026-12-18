@@ -1,0 +1,9 @@
+{
+  "name": "@patty/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
+  "license": "MIT"
+}

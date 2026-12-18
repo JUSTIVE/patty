@@ -11,7 +11,9 @@
     "./webpack": "./src/webpack.ts",
     "./rspack": "./src/rspack.ts"
   },
-  "scripts": { "test": "vitest run" },
+  "scripts": {
+    "test": "vitest run"
+  },
   "dependencies": {
     "@babel/core": "8.1.8",
     "@patty/babel": "workspace:*",
@@ -23,6 +25,7 @@
   "devDependencies": {
     "esbuild": "0.28.2",
     "ts-pattern": "5.9.2",
-    "vite": "8.4.4"
+    "vite": "8.4.4",
+    "@patty/runtime": "workspace:*"
   }
 }

@@ -49,7 +49,7 @@ describe.each(['oxc', 'babel'] as const)('%s 프런트엔드', (frontend) => {
     expect(code.match(/\.with\(/g)?.length).toBe(1);
     await compare(await importCode(code), await importCode(ref));
     expect(lines[0]).toBe('patty: match 3개 컴파일, 1개 건너뜀(patty-ignore)');
-    expect(lines[1]).toMatch(/main\.ts:18:\d+$/);
+    expect(lines[1]).toMatch(/^  건너뜀 .*main\.ts:18:\d+$/);
   });
 
   it('esbuild 빌드', async () => {

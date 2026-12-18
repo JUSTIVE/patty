@@ -39,6 +39,7 @@ export const unpluginPatty = createUnplugin((options: PattyOptions = {}) => {
   };
   let compiled = 0;
   let ignored: Loc[] = [];
+  let runtime: Loc[] = [];
   const log = options.log ?? ((line: string) => console.log(line));
 
   return {
@@ -47,6 +48,7 @@ export const unpluginPatty = createUnplugin((options: PattyOptions = {}) => {
     buildStart() {
       compiled = 0;
       ignored = [];
+      runtime = [];
     },
     transformInclude(id) {
       const file = id.split('?')[0]!;
@@ -65,18 +67,24 @@ export const unpluginPatty = createUnplugin((options: PattyOptions = {}) => {
         if (!out?.code || !report || (report.compiled === 0 && report.ignored.length === 0)) return null;
         compiled += report.compiled;
         ignored.push(...report.ignored);
+        runtime.push(...report.runtime);
         return { code: out.code, map: out.map as never };
       }
       const r = oxcTransform(file, code, { typeProvider: () => providerFor(file), sourceMap: true });
       if (!r) return null;
       compiled += r.compiled;
       ignored.push(...r.ignored);
+      runtime.push(...r.runtime);
       return { code: r.code, map: r.map as never };
     },
     buildEnd() {
       if (options.quiet || (compiled === 0 && ignored.length === 0)) return;
-      log(`patty: match ${compiled}개 컴파일${ignored.length ? `, ${ignored.length}개 건너뜀(patty-ignore)` : ''}`);
-      for (const l of ignored) log(`  ${l.file}:${l.line}:${l.column}`);
+      const parts = [`match ${compiled}개 컴파일`];
+      if (runtime.length) parts.push(`런타임 패턴 ${runtime.length}곳(@patty/runtime)`);
+      if (ignored.length) parts.push(`${ignored.length}개 건너뜀(patty-ignore)`);
+      log(`patty: ${parts.join(', ')}`);
+      for (const l of runtime) log(`  런타임 ${l.file}:${l.line}:${l.column}`);
+      for (const l of ignored) log(`  건너뜀 ${l.file}:${l.line}:${l.column}`);
     },
   };
 });

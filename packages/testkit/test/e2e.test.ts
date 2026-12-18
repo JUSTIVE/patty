@@ -2,7 +2,10 @@
  * 프런트엔드 공용 종단 시험입니다. 같은 소스를 각 프런트엔드로 컴파일한 것과 ts-pattern 런타임 결과를 비교합니다.
  */
 import { describe, expect, it } from 'vitest';
+import { P } from 'ts-pattern';
 import { compile, FRONTENDS, load, outcome, pattyOutput } from '../src/index.ts';
+
+const P_select = () => P.select();
 
 const VALUES: unknown[] = [
   0, -0, NaN, 1, 42, 'a', 'Ann', '', true, false, null, undefined, 10n,
@@ -175,28 +178,42 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       export const f = (x: any) => match(x).with(Kind.A, () => 'A').with(Kind.B, () => 'B').with(Num.Zero, () => 'zero').with(Num.One, () => 'one').otherwise(() => '-');
     `);
 
-    it('원시값인지 모르는 동적 패턴은 PATTY002 빌드 에러입니다', () => {
-      expect(() => compile(frontend, `
-        import { match } from 'ts-pattern';
-        export const f = (x: any, pat: object) => match(x).with(pat, () => 1).otherwise(() => 0);
-      `)).toThrow(/PATTY002/);
+    it('모양을 모르는 동적 패턴은 그 조각만 @patty/runtime 으로 맞춥니다', () => {
+      const src = `
+        import { match, P } from 'ts-pattern';
+        export const f = (x: any, pat: object) => match(x).with({ a: pat, b: P.select() }, (b) => ['hit', b]).otherwise(() => 0);
+      `;
+      const code = compile(frontend, src);
+      expect(code).toMatch(/@patty\/runtime/);
+      const ours = load(code).f;
+      const ref = load(compile('none', src)).f;
+      const pats = [{ k: 1 }, { k: P_select() }, 1, null];
+      for (const pat of pats) for (const x of [{ a: { k: 1 }, b: 2 }, { a: 1, b: 3 }, { a: null }, {}]) {
+        expect(outcome(() => ours(x, pat))).toBe(outcome(() => ref(x, pat)));
+      }
     });
 
-    it('const 패턴 안 함수가 쓰는 변수가 쓰는 자리에서 가려지면 펼치지 않습니다(PATTY002)', () => {
-      expect(() => compile(frontend, `
+    it('const 패턴 안 함수가 쓰는 변수가 쓰는 자리에서 가려지면 펼치지 않고 런타임 조각으로 맞춥니다', () => {
+      const src = `
         import { match, P } from 'ts-pattern';
         const LIMIT = 3;
         const isBig = P.when((n: number) => n > LIMIT);
         export const f = (x: any, LIMIT: number) => match(x).with(isBig, () => 'big').otherwise(() => '-');
-      `)).toThrow(/PATTY002/);
+      `;
+      const code = compile(frontend, src);
+      expect(code).toMatch(/@patty\/runtime/);
+      for (const x of [1, 5, 'a']) expect(load(code).f(x, 100)).toBe(load(compile('none', src)).f(x, 100));
     });
 
-    it('[P.matcher] 를 구현한 클래스(정적 메서드 포함)는 함수가 아니라 사용자 matcher 로 봅니다(PATTY002)', () => {
-      expect(() => compile(frontend, `
+    it('[P.matcher] 를 구현한 클래스(정적 메서드 포함)는 함수가 아니라 사용자 matcher 로 봅니다', () => {
+      const src = `
         import { match, P } from 'ts-pattern';
-        class Some { constructor(public value: unknown) {} static [P.matcher]() { return { match: (i: unknown) => ({ matched: i instanceof Some }) }; } }
+        export class Some { constructor(public value: unknown) {} static [P.matcher]() { return { match: (i: unknown) => ({ matched: i instanceof Some }) }; } }
         export const f = (x: any) => match(x).with(Some, () => 'some').otherwise(() => '-');
-      `)).toThrow(/PATTY002/);
+      `;
+      const ours = load(compile(frontend, src));
+      expect(ours.f(new ours.Some(1))).toBe('some');
+      expect(ours.f({})).toBe('-');
     });
 
     it('같은 모듈의 const 패턴은 펼칩니다', () => {

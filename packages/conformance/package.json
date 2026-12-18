@@ -16,6 +16,7 @@
     "vitest": "5.1.2",
     "@patty/oxc": "workspace:*",
     "@patty/types": "workspace:*",
-    "oxc-parser": "0.163.0"
+    "oxc-parser": "0.163.0",
+    "@patty/runtime": "workspace:*"
   }
 }

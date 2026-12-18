@@ -58,6 +58,8 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     tie('p').map((a) => `P.not(${a})`),
     tie('p').map((a) => `P.optional(${a})`),
     tie('p').map((a) => `P.shape(${a})`),
+    // 런타임 값 패턴: 모듈의 let 변수(타입 any)에 담아 쓰므로 patty 가 그 조각을 @patty/runtime 으로 맞춥니다.
+    tie('p').map((a) => `RT<${a}>RT`),
     tie('p').map((a) => `P.array(${a})`),
     fc.constant('P.array()'),
     tie('p').map((a) => `P.set(${a})`),
@@ -69,7 +71,8 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     fc.tuple(fc.array(tie('p'), { maxLength: 2 }), tie('p'), fc.array(tie('p'), { maxLength: 2 })).map(
       ([start, rest, end]) => `[${[...start, `...P.array(${rest})`, ...end].join(', ')}]`,
     ),
-    tie('p').map((a) => `P.select(${a})`),
+    // P.select(x) 의 x 가 any 면 키인지 패턴인지 빌드 때 몰라 PATTY002 이므로 런타임 값은 넣지 않습니다.
+    tie('p').filter((a) => !a.startsWith('RT<')).map((a) => `P.select(${a})`),
     fc.tuple(fc.constantFrom(...KEYS), tie('p')).map(([k, a]) => `P.select(${JSON.stringify(k)}, ${a})`),
   ),
 })).p;
@@ -101,7 +104,15 @@ const source = fc.record({
   // 첫 갈래의 첫 패턴으로 isMatching 두 꼴도 같이 비교합니다.
   const first = arms[0]!.patterns[0]!;
   const extra = `\nexport const g = (x: any) => isMatching(${first} as any, x);\nexport const h = isMatching(${first} as any);`;
-  return `import { isMatching, match, P } from 'ts-pattern';\n${POSITIONS[position](`(match(x) as any)${withs.join('')}${end}`)}${extra}`;
+  let body = `${POSITIONS[position](`(match(x) as any)${withs.join('')}${end}`)}${extra}`;
+  const lets: string[] = [];
+  // 안쪽부터 RT<...>RT 를 let 변수로 꺼냅니다.
+  for (let m; (m = /RT<((?:(?!RT<)[\s\S])*?)>RT/.exec(body)); ) {
+    const name = `__rt${lets.length}`;
+    lets.push(`let ${name}: any = ${m[1]};`);
+    body = body.slice(0, m.index) + name + body.slice(m.index + m[0].length);
+  }
+  return `import { isMatching, match, P } from 'ts-pattern';\n${lets.join('\n')}\n${body}`;
 });
 
 describe('차등 퍼징', () => {
@@ -113,7 +124,8 @@ describe('차등 퍼징', () => {
         const plain = src.replace('(match(x) as any)', 'match(x)');
         const code = compile(frontend, plain);
         // 런타임 ts-pattern 호출이 남았으면(컴파일을 건너뛰었으면) 비교가 의미 없으므로 실패로 봅니다.
-        if (/\.with\(|_tsPattern\.(match|isMatching|P)\b/.test(code)) throw new Error(`컴파일되지 않음(${frontend})\n${plain}\n${code}`);
+        // (런타임 값 패턴을 담는 let 선언은 P 를 계속 씁니다.)
+        if (/\.with\(|_tsPattern\.(match|isMatching)\b/.test(code)) throw new Error(`컴파일되지 않음(${frontend})\n${plain}\n${code}`);
         const ours = load(code);
         const ref = load(compile('none', plain));
         for (const fn of ['f', 'g', 'h'] as const) {

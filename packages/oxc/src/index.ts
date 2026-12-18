@@ -27,6 +27,8 @@ export interface OxcTransformResult {
   map?: ReturnType<MagicString['generateMap']>;
   compiled: number;
   ignored: Loc[];
+  /** @patty/runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
+  runtime: Loc[];
 }
 
 type N = any; // oxc 의 ESTree 노드. 필요한 필드만 씁니다.
@@ -78,6 +80,8 @@ class OxcFile {
   private importDecls: N[] = [];
   private namespaces = new Set<Variable>();
   private neName: string | undefined;
+  private runtimeNames = new Map<string, string>();
+  private runtimeLocs: Loc[] = [];
   private lineStarts: number[];
   private provider: TypeProvider | undefined;
   private file: string;
@@ -146,6 +150,7 @@ class OxcFile {
       map: this.options.sourceMap ? ms.generateMap({ source: this.file, includeContent: true, hires: true }) : undefined,
       compiled,
       ignored,
+      runtime: this.runtimeLocs,
     };
   }
 
@@ -271,6 +276,16 @@ class OxcFile {
     return false;
   }
 
+  /** @patty/runtime 의 도우미 import 를 (처음 쓸 때) 파일 맨 앞에 더하고 지역 이름을 돌려줍니다. */
+  private runtimeName(name: string): string {
+    const known = this.runtimeNames.get(name);
+    if (known) return known;
+    const local = this.fresh(name);
+    this.edit(0, 0, `import { ${name} as ${local} } from '@patty/runtime';\n`, 'before');
+    this.runtimeNames.set(name, local);
+    return local;
+  }
+
   private nonExhaustiveName(): string {
     if (this.neName) return this.neName;
     for (const [v, exported] of this.importVars) if (exported === 'NonExhaustiveError') return (this.neName = v.name);
@@ -350,9 +365,11 @@ class OxcFile {
       const out = compileMatch(site, {
         fresh: (hint) => this.fresh(hint),
         nonExhaustiveError: () => this.nonExhaustiveName(),
+        runtime: (name) => this.runtimeName(name),
         exprTemps: !!anchor,
         renameParam: (id, name) => this.renameParam(id, name),
       });
+      this.runtimeLocs.push(...(out.runtime ?? []));
       this.emit(terminal, position, out.code, out.resultVar);
       if (anchor && out.temps?.length) this.declareTemps(anchor, out.temps);
       if (out.hoisted.length) this.hoistCode(out.hoisted);
@@ -370,7 +387,9 @@ class OxcFile {
       const out = compileIsMatching(this.patternSyn(args[0]), args[1] ? this.hole(args[1]) : null, {
         fresh: (hint) => this.fresh(hint),
         nonExhaustiveError: () => this.nonExhaustiveName(),
+        runtime: (name) => this.runtimeName(name),
       }, this.loc(call.start));
+      this.runtimeLocs.push(...(out.runtime ?? []));
       this.edit(call.start, call.end, `(${out.code})`);
       if (out.hoisted.length) this.hoistCode(out.hoisted);
     } catch (e) {
@@ -777,10 +796,14 @@ function inRange(e: Edit, start: number, end: number): boolean {
   return start < e.start && e.start <= end;
 }
 
-/** 바꾸기 편집 o 가 편집 e 를 품는지입니다(o 의 구멍을 그릴 때 e 가 적용됨). */
+/**
+ * 바꾸기 편집 o 가 편집 e 를 품는지입니다(o 의 구멍을 그릴 때 e 가 적용됨).
+ * 삽입은 o 의 안쪽(양 끝 제외)에 있을 때만 품습니다. 끝자리 삽입은 o 바깥에 붙습니다
+ * (예: import 정리 편집이 파일 0 자리에서 시작해도 0 자리에 넣은 import 는 살아남아야 함).
+ */
 function covers(o: Edit, e: Edit): boolean {
   if (e.kind === 'replace') return o.start <= e.start && e.end <= o.end && (o.start !== e.start || o.end !== e.end);
-  return inRange(e, o.start, o.end);
+  return o.start < e.start && e.start < o.end;
 }
 
 /** 같은 자리: 뒤 삽입(앞 노드에 붙음) → 앞 삽입 → 바꾸기. 같은 종류끼리는 만든 순서입니다. */

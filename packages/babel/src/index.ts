@@ -31,6 +31,8 @@ export interface PattyBabelOptions {
 export interface PattyFileReport {
   compiled: number;
   ignored: Loc[];
+  /** @patty/runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
+  runtime: Loc[];
 }
 
 const IGNORE = /(^|\s)patty-ignore(\s|$)/;
@@ -46,7 +48,7 @@ export default function pattyBabel(_api: unknown, options: PattyBabelOptions = {
       Program(program, state) {
         const file = state.filename ?? resolve('input.ts');
         const code = state.file.code;
-        const report: PattyFileReport = { compiled: 0, ignored: [] };
+        const report: PattyFileReport = { compiled: 0, ignored: [], runtime: [] };
         (state.file.metadata as Record<string, unknown>).patty = report;
 
         const imports = findImports(program);
@@ -74,7 +76,7 @@ export default function pattyBabel(_api: unknown, options: PattyBabelOptions = {
         // 바깥 사슬의 핸들러 안에 있는 사슬을 먼저 바꿉니다.
         roots.sort((a, b) => b.depth - a.depth);
 
-        const ctx: Ctx = { program, imports, file, typeOf, holes: new Map(), next: 0, neName: undefined, frames: new Map(), fnPaths: new Map() };
+        const ctx: Ctx = { program, imports, file, typeOf, holes: new Map(), next: 0, neName: undefined, frames: new Map(), fnPaths: new Map(), runtimeNames: new Map(), report };
         for (const { path, kind } of roots) {
           if (path.removed || !path.node) continue;
           if (kind === 'isMatching') {
@@ -166,6 +168,8 @@ interface Ctx {
   frames: Map<string, NodePath>;
   /** 함수 리터럴 구멍 → 그 함수 경로(식 자리 인라인 때 매개변수 이름을 바꿈) */
   fnPaths: Map<number, NodePath<t.Function>>;
+  runtimeNames: Map<string, string>;
+  report: PattyFileReport;
 }
 
 interface Chain {
@@ -254,6 +258,7 @@ function compileChain(chain: Chain, ctx: Ctx): void {
     const out = compileMatch(site, {
       fresh: (hint) => terminal.scope.generateUid(hint),
       nonExhaustiveError: () => nonExhaustiveName(ctx),
+      runtime: (name) => runtimeName(ctx, name),
       exprTemps: !!anchor,
       renameParam: (id, name) => {
         const fn = ctx.fnPaths.get(id)!;
@@ -262,6 +267,7 @@ function compileChain(chain: Chain, ctx: Ctx): void {
         return next;
       },
     });
+    ctx.report.runtime.push(...(out.runtime ?? []));
     splice(terminal, position, out.code, out.resultVar, ctx);
     // 사슬을 바꾼 뒤에 선언합니다(화살표 식 본문을 블록으로 먼저 바꾸면 사슬 경로가 무효가 됨).
     if (anchor && out.temps?.length) declareTemps(anchor, out.temps);
@@ -283,7 +289,9 @@ function compileIsMatchingCall(call: NodePath<t.CallExpression>, ctx: Ctx): void
     const out = compileIsMatching(patternSyn(args[0]!, ctx), args[1] ? hole(args[1], ctx) : null, {
       fresh: (hint) => call.scope.generateUid(hint),
       nonExhaustiveError: () => nonExhaustiveName(ctx),
+      runtime: (name) => runtimeName(ctx, name),
     }, locOf(call.node, ctx.file));
+    ctx.report.runtime.push(...(out.runtime ?? []));
     call.replaceWith(fill(parseExpression(out.code), ctx));
     if (out.hoisted.length) hoist(out.hoisted.join('\n'), ctx);
   } catch (e) {
@@ -758,6 +766,16 @@ function fill<N extends t.Node>(root: N, ctx: Ctx): N {
 
 function fillStatements(stmts: t.Statement[], ctx: Ctx): t.Statement[] {
   return (fill(t.blockStatement(stmts), ctx) as t.BlockStatement).body;
+}
+
+/** @patty/runtime 의 도우미 import 를 (처음 쓸 때) 더하고 지역 이름을 돌려줍니다. */
+function runtimeName(ctx: Ctx, name: string): string {
+  const known = ctx.runtimeNames.get(name);
+  if (known) return known;
+  const local = ctx.program.scope.generateUid(name);
+  ctx.program.unshiftContainer('body', t.importDeclaration([t.importSpecifier(t.identifier(local), t.identifier(name))], t.stringLiteral('@patty/runtime')));
+  ctx.runtimeNames.set(name, local);
+  return local;
 }
 
 function nonExhaustiveName(ctx: Ctx): string {

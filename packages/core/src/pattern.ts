@@ -30,6 +30,10 @@ export type Pat =
   | { t: 'any' }
   | { t: 'lit'; v: string | number | boolean | bigint | null | undefined }
   | { t: 'value'; ref: Ref; eq: '===' | 'Object.is' }
+  /** 빌드 때 모양을 알 수 없는 패턴(런타임 값). @patty/runtime 의 matchPattern 으로 맞춥니다. */
+  | { t: 'runtime'; ref: Ref }
+  /** ref 가 undefined 면 늘 맞고, 아니면 p 를 맞춥니다(P.select 의 하위 패턴 자리에 런타임 값이 올 때). */
+  | { t: 'ifDefined'; ref: Ref; p: Pat }
   | { t: 'typeof'; type: TypeofKind }
   | { t: 'nullish' }
   | { t: 'nonNullable' }
@@ -185,11 +189,8 @@ function dynamicValue(ref: Ref, loc?: Loc): Pat {
     case 'number': case 'primitive':
       return { t: 'value', ref, eq: 'Object.is' };
     default:
-      throw new PattyError(
-        'PATTY002',
-        `원시값인지 알 수 없는 동적 패턴입니다(타입: ${kind}). 타입을 원시값으로 좁히거나 패턴을 리터럴로 쓰세요.`,
-        ref.facts.loc ?? loc,
-      );
+      // 객체·알 수 없는 타입: 패턴일 수 있어(사용자 matcher, 패턴을 담은 변수) 그 조각만 런타임에 맞춥니다.
+      return { t: 'runtime', ref };
   }
 }
 
@@ -255,7 +256,11 @@ function selectFrom(args: Syn[], loc?: Loc): Pat {
   const sub = args.length === 2 ? args[1]! : key !== undefined ? undefined : first;
   // ts-pattern 은 `pattern === undefined` 이면 하위 패턴 없이 항상 맞습니다.
   const none = !sub || (sub.k === 'lit' && sub.v === undefined);
-  return { t: 'select', key: key ?? ANON, p: none ? null : normalizePattern(sub, loc) };
+  if (none) return { t: 'select', key: key ?? ANON, p: null };
+  const p = normalizePattern(sub, loc);
+  // 런타임 값이면 undefined 일 수 있으므로 그때는 하위 패턴이 없는 것으로 봅니다.
+  if (sub.k === 'hole') return { t: 'select', key: key ?? ANON, p: { t: 'ifDefined', ref: { id: sub.id, facts: sub.facts }, p } };
+  return { t: 'select', key: key ?? ANON, p };
 }
 
 function callMethod(recv: PatVal, name: string, args: Syn[], loc?: Loc): PatVal {
@@ -293,7 +298,37 @@ function one(ps: Pat[], what: string, loc?: Loc): Pat {
 }
 
 /**
+ * getSelectionKeys 순서의 선택 키 조각입니다. 런타임 패턴 자리에는 그 Ref 가 들어갑니다(키는 실행할 때 압니다).
+ */
+export function selectionKeyParts(p: Pat, out: (string | Ref)[] = []): (string | Ref)[] {
+  switch (p.t) {
+    case 'obj': for (const prop of p.props) selectionKeyParts(prop.p, out); break;
+    case 'tuple': for (const i of p.items) selectionKeyParts(i, out); break;
+    case 'vtuple':
+      for (const i of p.start) selectionKeyParts(i, out);
+      selectionKeyParts(p.rest, out);
+      for (const i of p.end) selectionKeyParts(i, out);
+      break;
+    case 'and': case 'or': for (const q of p.ps) selectionKeyParts(q, out); break;
+    case 'optional': selectionKeyParts(p.p, out); break;
+    case 'array': case 'set': if (p.p) selectionKeyParts(p.p, out); break;
+    case 'map': if (p.kv) { selectionKeyParts(p.kv.k, out); selectionKeyParts(p.kv.v, out); } break;
+    case 'record': selectionKeyParts(p.k, out); selectionKeyParts(p.v, out); break;
+    case 'select': out.push(p.key); if (p.p) selectionKeyParts(p.p, out); break;
+    case 'runtime': out.push(p.ref); break;
+    case 'ifDefined': selectionKeyParts(p.p, out); break;
+  }
+  return out;
+}
+
+/** 패턴에 런타임 조각이 있어 선택 키를 빌드 때 다 알 수 없는지입니다. */
+export function hasRuntimeKeys(p: Pat): boolean {
+  return selectionKeyParts(p).some((x) => typeof x !== 'string');
+}
+
+/**
  * 선택 키 목록입니다. ts-pattern 의 getSelectionKeys 와 같은 순서(첫 등장 순)이며, not·shape 안은 뺍니다.
+ * 런타임 조각의 키는 들어 있지 않습니다(hasRuntimeKeys 로 확인).
  */
 export function selectionKeys(p: Pat, out: string[] = []): string[] {
   const add = (k: string) => {
@@ -309,7 +344,7 @@ export function selectionKeys(p: Pat, out: string[] = []): string[] {
     case 'and': case 'or':
       for (const q of p.ps) selectionKeys(q, out);
       break;
-    case 'optional':
+    case 'optional': case 'ifDefined':
       selectionKeys(p.p, out);
       break;
     case 'array': case 'set':
@@ -359,6 +394,7 @@ export function writeKeys(p: Pat, out: string[] = []): string[] {
     case 'map': if (p.kv) { writeKeys(p.kv.k, out); writeKeys(p.kv.v, out); } break;
     case 'record': writeKeys(p.k, out); writeKeys(p.v, out); break;
     case 'select': add(p.key); if (p.p) writeKeys(p.p, out); break;
+    case 'ifDefined': writeKeys(p.p, out); break;
   }
   return out;
 }
@@ -369,13 +405,17 @@ export function writeKeys(p: Pat, out: string[] = []): string[] {
  */
 export function dynamicKeys(p: Pat): boolean {
   switch (p.t) {
-    case 'set': return p.p !== null && selectionKeys(p.p).length > 0;
-    case 'map': return p.kv !== null && selectionKeys(p).length > 0;
-    case 'record': return selectionKeys(p).length > 0;
+    case 'runtime': return true;
+    // undefined 면 하위 패턴의 키를 쓰지 않으므로, 하위에 선택이 있으면 키가 있을지가 실행에 따라 다릅니다.
+    case 'ifDefined': return selectionKeyParts(p.p).length > 0;
+    // 런타임 조각의 키도 셉니다(selectionKeyParts).
+    case 'set': return p.p !== null && selectionKeyParts(p.p).length > 0;
+    case 'map': return p.kv !== null && selectionKeyParts(p).length > 0;
+    case 'record': return selectionKeyParts(p).length > 0;
     case 'obj': return p.props.some((x) => dynamicKeys(x.p));
     case 'tuple': return p.items.some(dynamicKeys);
     // 가운데와 뒤 모두에 선택이 있으면, 키 순서가 바깥 matcher 에 따라 달라집니다(selectionKeys ≠ writeKeys).
-    case 'vtuple': return [...p.start, p.rest, ...p.end].some(dynamicKeys) || (selectionKeys(p.rest).length > 0 && p.end.some((e) => selectionKeys(e).length > 0));
+    case 'vtuple': return [...p.start, p.rest, ...p.end].some(dynamicKeys) || (selectionKeyParts(p.rest).length > 0 && p.end.some((e) => selectionKeyParts(e).length > 0));
     case 'and': case 'or': return p.ps.some(dynamicKeys);
     case 'optional': return dynamicKeys(p.p);
     case 'select': case 'array': return p.p !== null && dynamicKeys(p.p);
