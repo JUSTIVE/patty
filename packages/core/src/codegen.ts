@@ -440,15 +440,58 @@ class Gen {
   private array(sub: Pat | null, v: V, sink: Sink): string {
     const isArr = `Array.isArray(${v.code})`;
     if (!sub) return isArr;
-    const e = this.opts.fresh('e');
-    const keys = selectionKeys(sub);
-    if (keys.length === 0 || sink === DISCARD) {
-      return and([isArr, `${v.code}.every((${e}) => ${paren(this.cond(sub, { code: e }, DISCARD))})`]);
-    }
+    const keys = sink === DISCARD ? [] : selectionKeys(sub);
     const local = new Map(keys.map((k) => [k, this.tmp('arr')]));
+    const init = keys.length ? `${keys.map((k) => `${local.get(k)} = []`).join(', ')}, ` : '';
+    const loop = this.hoistable(sub) ? this.arrayHelper(sub, v.code, keys, local) : this.arrayEvery(sub, v.code, keys, local);
+    return and([isArr, keys.length ? `(${init}${loop})` : loop, keys.length ? commit(sink, keys, local) : 'true']);
+  }
+
+  /** 원소 패턴이 지역 값을 참조하지 않으면 모듈 최상위 함수로 루프를 냅니다(every 콜백보다 JavaScriptCore 에서 빠름). */
+  private arrayHelper(sub: Pat, arr: string, keys: string[], local: Map<string, string>): string {
+    const name = this.opts.fresh('isArrayOf');
+    const a = this.opts.fresh('a');
+    const i = this.opts.fresh('i');
+    const n = this.opts.fresh('n');
+    const e = this.opts.fresh('e');
+    const params = keys.map((k) => this.opts.fresh(`l_${safe(k)}`));
+    const sinkVars = new Map(keys.map((k, j) => [k, params[j]!]));
+    const push: Sink = { final: false, write: (k, val) => `${sinkVars.get(k)}.push(${val})` };
+    // 원소 조건의 임시 변수는 도우미 함수 안에 둡니다.
+    const outer = this.lets;
+    this.lets = [];
+    const cond = this.cond(sub, { code: e }, keys.length ? push : DISCARD);
+    const inner = this.lets;
+    this.lets = outer;
+    // every 와 같게: 길이는 처음에 한 번 읽고, 빈 자리(i in a 가 거짓)는 건너뜁니다.
+    this.hoisted.push(
+      `function ${name}(${[a, ...params].join(', ')}) {\n${inner.length ? `let ${inner.join(', ')};\n` : ''}` +
+        `for (let ${i} = 0, ${n} = ${a}.length; ${i} < ${n}; ${i}++) {\nif (!(${i} in ${a})) continue;\nconst ${e} = ${a}[${i}];\n` +
+        `if (!${paren(cond)}) return false;\n}\nreturn true;\n}`,
+    );
+    return `${name}(${[arr, ...keys.map((k) => local.get(k)!)].join(', ')})`;
+  }
+
+  private arrayEvery(sub: Pat, arr: string, keys: string[], local: Map<string, string>): string {
+    const e = this.opts.fresh('e');
     const push: Sink = { final: false, write: (k, val) => `${local.get(k)}.push(${val})` };
-    const init = keys.map((k) => `${local.get(k)} = []`).join(', ');
-    return and([isArr, `(${init}, ${v.code}.every((${e}) => ${paren(this.cond(sub, { code: e }, push))}))`, commit(sink, keys, local)]);
+    return `${arr}.every((${e}) => ${paren(this.cond(sub, { code: e }, keys.length ? push : DISCARD))})`;
+  }
+
+  /** 패턴이 모듈 최상위에서도 뜻이 같은지: 원본 조각이 없거나 모두 닫힌 함수입니다. */
+  private hoistable(p: Pat): boolean {
+    switch (p.t) {
+      case 'value': return false;
+      case 'guard': return !!p.fn.facts.fn?.closed;
+      case 'instanceOf': return false;
+      case 'check': return p.args.every((a) => a.k === 'lit');
+      case 'obj': return p.props.every((x) => this.hoistable(x.p));
+      case 'tuple': return p.items.every((x) => this.hoistable(x));
+      case 'and': case 'or': return p.ps.every((x) => this.hoistable(x));
+      case 'not': case 'optional': case 'shape': return this.hoistable(p.p);
+      case 'select': case 'array': return p.p === null || this.hoistable(p.p);
+      default: return true;
+    }
   }
 
   private obj(p: Extract<Pat, { t: 'obj' }>, v: V, sink: Sink): string {
