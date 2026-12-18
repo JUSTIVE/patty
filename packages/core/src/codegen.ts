@@ -112,7 +112,7 @@ class Gen {
   run(): CompileOutput {
     const { site } = this;
     if (site.position === 'expression' && !this.opts.exprTemps && hasAwaitOrYield(site)) {
-      throw new PattyError('PATTY006', '`await`·`yield` 가 들어 있는 match 를 식 자리에서 풀 수 없습니다. `const x = match(...)` 처럼 문장으로 꺼내세요.', site.loc);
+      throw new PattyError('PATTY006', '매개변수 기본값·클래스 필드 안의 match 는 함수로 감싸야 하는데, `await`·`yield` 가 있어 감쌀 수 없습니다. 함수 본문의 `const x = match(...)` 문장으로 꺼내세요.', site.loc);
     }
     if (site.position === 'expression' && this.opts.exprTemps) return this.runExpr();
     const mode: HandlerMode = site.position === 'assign' ? 'assign' : site.position === 'statement' ? 'statement' : 'return';

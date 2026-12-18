@@ -29,6 +29,12 @@ importers:
       '@patty/babel':
         specifier: workspace:*
         version: link:../packages/babel
+      '@patty/oxc':
+        specifier: workspace:*
+        version: link:../packages/oxc
+      '@patty/types':
+        specifier: workspace:*
+        version: link:../packages/types
       mitata:
         specifier: 1.0.34
         version: 1.0.34

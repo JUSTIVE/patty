@@ -13,7 +13,9 @@
     "mitata": "1.0.34",
     "ts-pattern": "5.9.2",
     "@patty/babel": "workspace:*",
-    "@babel/core": "8.1.8"
+    "@babel/core": "8.1.8",
+    "@patty/oxc": "workspace:*",
+    "@patty/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24"

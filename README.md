@@ -1,7 +1,7 @@
 # patty
 
 ts-pattern 의 `match(...)` 식을 빌드 때 일반 분기 코드로 바꿔, ts-pattern 과 같은 결과를 손으로 쓴 `switch` 수준의 속도로 내는 컴파일러입니다.
-벤치마크에서 ts-pattern 대비 57~312배 빠르고, 손으로 쓴 결정 트리와 ±10% 안입니다(자세히는 [docs/design.md](docs/design.md) 1절).
+벤치마크에서 ts-pattern 대비 58~338배 빠르고, 손으로 쓴 결정 트리와 ±6% 안입니다(자세히는 [docs/design.md](docs/design.md) 1절).
 
 ```ts
 // 입력
@@ -29,17 +29,30 @@ const reduce = (state: number, action: Action) => {
 };
 ```
 
+## 쓰기
+
+```ts
+// vite.config.ts
+import patty from '@patty/unplugin/vite';
+export default { plugins: [patty()] }; // frontend: 'babel' 로 Babel 을 고를 수 있음
+```
+
+Rollup·esbuild·webpack·Rspack 은 `@patty/unplugin/{rollup,esbuild,webpack,rspack}` 입니다. Babel 파이프라인에는 `@patty/babel` 을 TS 타입 제거보다 먼저 넣습니다.
+빌드가 끝나면 `patty: match N개 컴파일, M개 건너뜀(patty-ignore)` 과 건너뛴 위치를 출력합니다.
+
 ## 상태
 
-M1(코어 + Babel 플러그인 + 타입 제공자 + 차등 퍼징)까지 됐습니다. 아직 npm 에 올리지 않았습니다.
+M2(oxc 프런트엔드, 번들러 연결, 식 자리 삼항 출력)까지 됐습니다. 아직 npm 에 올리지 않았습니다.
 
 | 패키지 | 내용 |
 |---|---|
 | `@patty/core` | 파서를 모르는 코어: P 정규화, 코드 생성 |
 | `@patty/types` | TypeScript 타입 검사기로 동적 패턴의 값 종류를 답함 |
-| `@patty/babel` | Babel 플러그인(TS 타입 제거보다 먼저 실행) |
-| `@patty/testkit` | ts-pattern 과의 차등 퍼징 |
-| `bench` | 출력 전략별·컴파일러 출력 벤치마크 |
+| `@patty/oxc` | oxc-parser 프런트엔드(기본). 원본 텍스트에 편집을 이어 붙이고 소스맵을 냄 |
+| `@patty/babel` | Babel 플러그인 |
+| `@patty/unplugin` | Vite·Rollup·Rolldown·esbuild·webpack·Rspack 연결 |
+| `@patty/testkit` | ts-pattern 과의 차등 종단 시험·퍼징(두 프런트엔드) |
+| `bench` | 출력 전략별·컴파일러 출력 벤치마크, 빌드 속도 |
 
 풀 수 없는 match 는 빌드 에러(`PATTY001`~`006`)입니다. 바로 앞에 `// patty-ignore` 를 단 match 는 ts-pattern 런타임 그대로 둡니다.
 
@@ -53,4 +66,5 @@ pnpm typecheck
 pnpm bench                                # Node (결과는 bench/results/)
 pnpm --filter @patty/bench bench:bun      # Bun
 pnpm --filter @patty/bench quirks         # 지켜야 할 ts-pattern 의미론 확인
+node bench/scripts/build-speed.ts         # 프런트엔드별 빌드 속도
 ```

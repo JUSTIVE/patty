@@ -7,7 +7,7 @@ import type { Loc } from './syntax.ts';
  * - PATTY003: 스프레드 인자
  * - PATTY004: P·match 를 다른 이름에 담아 씀
  * - PATTY005: 지원하지 않는 API·구문
- * - PATTY006: 함수로 감쌀 수 없는 자리(await·yield 가 있는 식 자리)
+ * - PATTY006: IIFE 로만 풀 수 있는 자리(매개변수 기본값·클래스 필드)에 await·yield 가 있음
  */
 export type DiagnosticCode = 'PATTY001' | 'PATTY002' | 'PATTY003' | 'PATTY004' | 'PATTY005' | 'PATTY006';
 

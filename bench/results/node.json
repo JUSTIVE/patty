@@ -5,182 +5,182 @@
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "tsp",
-      "avgNsPerCall": 229.04693158404126,
-      "p75": 230.224609375
+      "avgNsPerCall": 227.5156576382571,
+      "p75": 228.6376953125
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "patty",
-      "avgNsPerCall": 3.331981749004788,
-      "p75": 4.64668869972229
+      "avgNsPerCall": 2.5202710590054913,
+      "p75": 1.9279818534851074
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "iife-call",
-      "avgNsPerCall": 10.776569406191507,
-      "p75": 11.27554965019226
+      "avgNsPerCall": 8.958742663264275,
+      "p75": 9.270777463912964
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "iife-inline",
-      "avgNsPerCall": 6.6785481089637395,
-      "p75": 7.824679136276245
+      "avgNsPerCall": 5.207401555159996,
+      "p75": 6.799459457397461
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "ternary",
-      "avgNsPerCall": 3.504630670991055,
-      "p75": 5.041857719421387
+      "avgNsPerCall": 2.4101107560671293,
+      "p75": 1.8722317218780518
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "stmt",
-      "avgNsPerCall": 2.982497215270996,
-      "p75": 4.648794651031494
+      "avgNsPerCall": 2.5091377996629283,
+      "p75": 1.9102394580841064
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "tree",
-      "avgNsPerCall": 2.8499028285344483,
-      "p75": 4.685352325439453
+      "avgNsPerCall": 2.4340891577303374,
+      "p75": 1.7990670204164871
     },
     {
       "group": "literal — 문자열 리터럴 8개 → 숫자, .exhaustive() (호출 1024회)",
       "name": "hand",
-      "avgNsPerCall": 7.069627940654755,
-      "p75": 8.068462371826172
+      "avgNsPerCall": 6.80760399500529,
+      "p75": 7.631043434143066
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "tsp",
-      "avgNsPerCall": 1567.3304283405173,
-      "p75": 1568.4814453125
+      "avgNsPerCall": 1534.8439892029494,
+      "p75": 1542.88671875
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "patty",
-      "avgNsPerCall": 5.020403453281948,
-      "p75": 5.954126596450806
+      "avgNsPerCall": 4.546474608508023,
+      "p75": 5.791197061538696
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "iife-call",
-      "avgNsPerCall": 5.048071826576074,
-      "p75": 5.0048828125
+      "avgNsPerCall": 4.803086015704893,
+      "p75": 4.720703125
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "iife-inline",
-      "avgNsPerCall": 7.677452049757305,
-      "p75": 8.307347536087036
+      "avgNsPerCall": 7.469393215681377,
+      "p75": 8.015115976333618
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "ternary",
-      "avgNsPerCall": 4.622862815856934,
-      "p75": 5.802154541015625
+      "avgNsPerCall": 4.5133364551207595,
+      "p75": 5.7562291622161865
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "stmt",
-      "avgNsPerCall": 4.569522669821074,
-      "p75": 5.824446678161621
+      "avgNsPerCall": 4.602214018503825,
+      "p75": 5.814959764480591
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "tree",
-      "avgNsPerCall": 4.5516156500036065,
-      "p75": 5.840072870254517
+      "avgNsPerCall": 4.4282505161621994,
+      "p75": 6.0047407150268555
     },
     {
       "group": "reducer — 판별 유니온 7종 + P.select/P.select(key)/P.union, .otherwise() (호출 1024회)",
       "name": "hand",
-      "avgNsPerCall": 3.6528349263327464,
-      "p75": 5.420168161392212
+      "avgNsPerCall": 3.5880210288735324,
+      "p75": 5.3724446296691895
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "tsp",
-      "avgNsPerCall": 1314.9086707481972,
-      "p75": 1316.2841796875
+      "avgNsPerCall": 1317.3920719683285,
+      "p75": 1319.0517578125
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "patty",
-      "avgNsPerCall": 8.008379035525852,
-      "p75": 8.511076211929321
+      "avgNsPerCall": 8.775548353791294,
+      "p75": 9.018669605255127
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "iife-call",
-      "avgNsPerCall": 8.159578174661132,
-      "p75": 7.974609375
+      "avgNsPerCall": 8.55854668510736,
+      "p75": 8.341796875
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "iife-inline",
-      "avgNsPerCall": 7.112850302392839,
-      "p75": 6.9580078125
+      "avgNsPerCall": 7.680894599429174,
+      "p75": 7.609375
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "stmt",
-      "avgNsPerCall": 11.366160522807728,
-      "p75": 11.498570442199707
+      "avgNsPerCall": 11.922800129110163,
+      "p75": 12.022574663162231
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "tree",
-      "avgNsPerCall": 7.626052003157766,
-      "p75": 8.292744398117065
+      "avgNsPerCall": 8.310650502934175,
+      "p75": 8.695165395736694
     },
     {
       "group": "fsm — README 상태 기계: match([state, event]) 튜플 + P.not/P.when/P.select/P._ (호출 1024회)",
       "name": "hand",
-      "avgNsPerCall": 6.062485684951146,
-      "p75": 7.297049045562744
+      "avgNsPerCall": 6.3781746781390645,
+      "p75": 7.461359024047852
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "tsp",
-      "avgNsPerCall": 2455.2168039259927,
-      "p75": 2475.259765625
+      "avgNsPerCall": 2421.0800642237546,
+      "p75": 2441.203125
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "patty",
-      "avgNsPerCall": 9.309083239237468,
-      "p75": 9.357154369354248
+      "avgNsPerCall": 9.491639494895935,
+      "p75": 9.518156290054321
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "iife-call",
-      "avgNsPerCall": 9.39323306406754,
-      "p75": 9.27734375
+      "avgNsPerCall": 9.469654733191724,
+      "p75": 9.3994140625
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "iife-inline",
-      "avgNsPerCall": 9.22499676324568,
-      "p75": 9.1953125
+      "avgNsPerCall": 10.731483461915627,
+      "p75": 9.4814453125
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "stmt",
-      "avgNsPerCall": 9.319500796000163,
-      "p75": 9.339293003082275
+      "avgNsPerCall": 10.62344346443812,
+      "p75": 11.394292116165161
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "tree",
-      "avgNsPerCall": 9.327101055781046,
-      "p75": 9.394784927368164
+      "avgNsPerCall": 10.429522236188253,
+      "p75": 10.920147180557251
     },
     {
       "group": "guards — 구조 + P.number.gte / P.nullish / P.when / P.string.startsWith / P.array(P.string) / P.not (호출 1024회)",
       "name": "hand",
-      "avgNsPerCall": 8.41433687771068,
-      "p75": 8.701473474502563
+      "avgNsPerCall": 10.539983729521433,
+      "p75": 11.238396167755127
     }
   ]
 }
