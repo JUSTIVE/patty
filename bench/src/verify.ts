@@ -27,5 +27,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { reducer } = await import('./scenarios/reducer.ts');
   const { fsm } = await import('./scenarios/fsm.ts');
   const { guards } = await import('./scenarios/guards.ts');
-  verify([literal, reducer, fsm, guards], 4096);
+  const { loadCompiled, withPatty } = await import('./patty.ts');
+  const compiled = await loadCompiled();
+  verify([literal, reducer, fsm, guards].map((sc) => withPatty(sc, compiled)), 4096);
 }

@@ -35,6 +35,7 @@ export type Pat =
   | { t: 'nonNullable' }
   | { t: 'obj'; props: { key: string; p: Pat }[] }
   | { t: 'tuple'; items: Pat[] }
+  | { t: 'array'; p: Pat | null }
   | { t: 'guard'; fn: Ref }
   | { t: 'instanceOf'; ctor: Ref }
   | { t: 'check'; kind: CheckKind; args: Arg[] }
@@ -45,7 +46,7 @@ export type Pat =
   | { t: 'optional'; p: Pat }
   | { t: 'shape'; p: Pat };
 
-type Chain = 'none' | 'basic' | 'string' | 'number' | 'bigint';
+type Chain = 'none' | 'basic' | 'string' | 'number' | 'bigint' | 'array';
 
 /** P 표현식을 해석하는 동안의 값입니다. */
 type PVal =
@@ -74,8 +75,8 @@ const P_VALUES: Record<string, () => PatVal> = {
   nonNullable: () => pat({ t: 'nonNullable' }, 'basic'),
 };
 
-const P_FUNCTIONS = new Set(['union', 'intersection', 'not', 'when', 'select', 'optional', 'instanceOf', 'shape']);
-const P_LATER = new Set(['array', 'set', 'map', 'record']);
+const P_FUNCTIONS = new Set(['union', 'intersection', 'not', 'when', 'select', 'optional', 'instanceOf', 'shape', 'array']);
+const P_LATER = new Set(['set', 'map', 'record']);
 
 const STRING_CHECKS: Record<string, number> = {
   startsWith: 1, endsWith: 1, includes: 1, minLength: 1, length: 1, maxLength: 1, regex: 1,
@@ -181,6 +182,9 @@ function callP(name: string, args: Syn[], loc?: Loc): PatVal {
       return pat({ t: 'instanceOf', ctor: refArg(args[0] ?? { k: 'lit', v: undefined }, 'P.instanceOf', loc) }, 'basic');
     case 'select':
       return pat(selectFrom(args, loc), 'basic');
+    case 'array':
+      // arrayChainable: .optional()·.select() 만 있고 .and()·.or() 는 없습니다.
+      return pat({ t: 'array', p: args.length === 0 ? null : normalizePattern(args[0]!, loc) }, 'array');
   }
   throw new PattyError('PATTY005', `알 수 없는 \`P.${name}()\` 입니다.`, loc);
 }
@@ -200,10 +204,13 @@ function selectFrom(args: Syn[], loc?: Loc): Pat {
 }
 
 function callMethod(recv: PatVal, name: string, args: Syn[], loc?: Loc): PatVal {
-  if (recv.chain === 'none') throw new PattyError('PATTY005', `이 패턴에는 \`.${name}()\` 이 없습니다.`, loc);
+  if (recv.chain === 'none' || (recv.chain === 'array' && name !== 'optional' && name !== 'select')) {
+    throw new PattyError('PATTY005', `이 패턴에는 \`.${name}()\` 이 없습니다.`, loc);
+  }
+  const keep: Chain = recv.chain === 'array' ? 'array' : 'basic';
   switch (name) {
     case 'optional':
-      return pat({ t: 'optional', p: recv.pat }, 'basic');
+      return pat({ t: 'optional', p: recv.pat }, keep);
     case 'and':
       return pat({ t: 'and', ps: [recv.pat, normalizePattern(args[0] ?? { k: 'lit', v: undefined }, loc)] }, 'basic');
     case 'or':
@@ -214,7 +221,7 @@ function callMethod(recv: PatVal, name: string, args: Syn[], loc?: Loc): PatVal 
         throw new PattyError('PATTY002', '`.select()` 의 키는 문자열 리터럴이어야 합니다.', loc);
       }
       const key = a && a.k === 'lit' && typeof a.v === 'string' ? a.v : ANON;
-      return pat({ t: 'select', key, p: recv.pat }, 'basic');
+      return pat({ t: 'select', key, p: recv.pat }, keep);
     }
   }
   const table = recv.chain === 'string' ? STRING_CHECKS : recv.chain === 'number' ? NUMBER_CHECKS : recv.chain === 'bigint' ? BIGINT_CHECKS : {};
@@ -250,6 +257,9 @@ export function selectionKeys(p: Pat, out: string[] = []): string[] {
     case 'optional':
       selectionKeys(p.p, out);
       break;
+    case 'array':
+      if (p.p) selectionKeys(p.p, out);
+      break;
     case 'select':
       add(p.key);
       if (p.p) selectionKeys(p.p, out);
@@ -262,7 +272,7 @@ export function selectionKeys(p: Pat, out: string[] = []): string[] {
 export function rejectsUndefined(p: Pat): boolean {
   switch (p.t) {
     case 'lit': return p.v !== undefined;
-    case 'typeof': case 'nonNullable': case 'obj': case 'tuple': case 'check': return true;
+    case 'typeof': case 'nonNullable': case 'obj': case 'tuple': case 'array': case 'check': return true;
     case 'and': return p.ps.some(rejectsUndefined);
     case 'or': return p.ps.every(rejectsUndefined);
     case 'select': return p.p !== null && rejectsUndefined(p.p);

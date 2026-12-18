@@ -3,14 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "node --expose-gc --allow-natives-syntax src/run.ts",
-    "bench:bun": "bun src/run.ts",
-    "verify": "node src/verify.ts",
-    "quirks": "node src/quirks.ts"
+    "bench": "node scripts/compile.ts && node --expose-gc --allow-natives-syntax src/run.ts",
+    "bench:bun": "node scripts/compile.ts && bun src/run.ts",
+    "verify": "node scripts/compile.ts && node src/verify.ts",
+    "quirks": "node src/quirks.ts",
+    "compile": "node scripts/compile.ts"
   },
   "dependencies": {
     "mitata": "1.0.34",
-    "ts-pattern": "5.9.2"
+    "ts-pattern": "5.9.2",
+    "@patty/babel": "workspace:*",
+    "@babel/core": "8.1.8"
   },
   "devDependencies": {
     "@types/node": "24"

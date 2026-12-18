@@ -1,2 +1,3 @@
 node_modules
 *.log
+bench/src/scenarios/*.patty.ts

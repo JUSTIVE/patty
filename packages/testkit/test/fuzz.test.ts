@@ -101,6 +101,8 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     tie('p').map((a) => `P.not(${a})`),
     tie('p').map((a) => `P.optional(${a})`),
     tie('p').map((a) => `P.shape(${a})`),
+    tie('p').map((a) => `P.array(${a})`),
+    fc.constant('P.array()'),
     tie('p').map((a) => `P.select(${a})`),
     fc.tuple(fc.constantFrom(...KEYS), tie('p')).map(([k, a]) => `P.select(${JSON.stringify(k)}, ${a})`),
   ),

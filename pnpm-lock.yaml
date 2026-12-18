@@ -23,6 +23,12 @@ importers:
 
   bench:
     dependencies:
+      '@babel/core':
+        specifier: 8.1.8
+        version: 8.1.8
+      '@patty/babel':
+        specifier: workspace:*
+        version: link:../packages/babel
       mitata:
         specifier: 1.0.34
         version: 1.0.34

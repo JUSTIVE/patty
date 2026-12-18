@@ -90,7 +90,13 @@ class Gen {
   /** 갈래별(마지막은 종결)로 평가해야 하는 부작용 있는 인자 대입문입니다. */
   private evals: string[][] = [];
 
-  constructor(private site: MatchSite, private opts: CompileOptions) {}
+  private site: MatchSite;
+  private opts: CompileOptions;
+
+  constructor(site: MatchSite, opts: CompileOptions) {
+    this.site = site;
+    this.opts = opts;
+  }
 
   run(): CompileOutput {
     const { site } = this;
@@ -103,11 +109,8 @@ class Gen {
 
     const head = this.bindInput();
     this.prepass();
-    const body: string[] = [];
-    site.arms.forEach((arm, i) => {
-      body.push(...this.evals[i]!);
-      body.push(this.arm(arm, mode, this.tail(i)));
-    });
+    const arms = site.arms.map((arm, i) => ({ ...this.arm(arm, mode, this.tail(i)), evals: this.evals[i]! }));
+    const body = this.emitArms(arms, 0);
     body.push(...this.evals[site.arms.length]!);
     body.push(this.terminal(mode));
 
@@ -244,31 +247,39 @@ class Gen {
 
   // ── 갈래 ─────────────────────────────────────────────────────
 
-  private arm(arm: Arm, mode: HandlerMode, tail: string[]): string {
+  private arm(arm: Arm, mode: HandlerMode, tail: string[]): { parts: string[]; body: string } {
     const input = this.input;
     if (arm.k === 'when') {
       const whole = this.inputWhole();
       const cond = `${this.ref(syn2ref(arm.pred))}(${whole})`;
-      return `if (${cond}) {\n${this.handler(arm.handler, [{ code: () => whole }, { code: () => whole }], mode, tail)}\n}`;
+      return { parts: [cond], body: this.handler(arm.handler, [{ code: () => whole }, { code: () => whole }], mode, tail) };
     }
     const pats = arm.patterns.map((p) => normalizePattern(p, arm.loc));
-    let cond: string;
+    let parts: string[];
     let sel: HArg | null;
     if (pats.length === 1) {
       const p = pats[0]!;
       const keys = selectionKeys(p);
       if (keys.length === 0) {
-        cond = this.cond(p, input, DISCARD);
+        parts = this.parts(p, input, DISCARD);
         sel = null;
       } else {
-        const vars = new Map(keys.map((k) => [k, this.tmp(k === ANON ? 'sel' : `sel_${safe(k)}`)]));
-        cond = this.cond(p, input, varSink(vars, true));
-        sel = vars.has(ANON)
-          ? { code: () => vars.get(ANON)! }
-          : { code: () => `{ ${keys.map((k) => `${JSON.stringify(k)}: ${vars.get(k)}`).join(', ')} }`, vars };
+        // 한 번만, final 자리에서 고르는 키는 임시 변수 없이 핸들러에서 그 자리를 다시 읽습니다(가정 A1).
+        // 가드·P.when 같은 사용자 함수가 입력을 바꿀 수 있으면 미리 읽어 둡니다.
+        const lazy = arm.guard || callsUser(p) ? new Set<string>() : lazyKeys(p);
+        const vars = new Map(keys.filter((k) => !lazy.has(k)).map((k) => [k, this.tmp(k === ANON ? 'sel' : `sel_${safe(k)}`)]));
+        const exprs = new Map<string, string>(vars);
+        const sink: Sink = {
+          final: true,
+          write: (k, v) => (lazy.has(k) ? (exprs.set(k, v), null) : `${vars.get(k)} = ${v}`),
+        };
+        parts = this.parts(p, input, sink);
+        sel = exprs.has(ANON) || lazy.has(ANON)
+          ? { code: () => exprs.get(ANON)! }
+          : { code: () => `{ ${keys.map((k) => `${JSON.stringify(k)}: ${exprs.get(k)}`).join(', ')} }`, vars: exprs };
       }
     } else if (pats.every((p) => selectionKeys(p).length === 0)) {
-      cond = pats.map((p) => paren(this.cond(p, input, DISCARD))).join(' || ');
+      parts = [pats.map((p) => paren(this.cond(p, input, DISCARD))).join(' || ')];
       sel = null;
     } else {
       // 여러 패턴 with: 실패한 패턴이 쓴 선택이 남고, 키 순서도 실행 순서를 따르므로 객체에 바로 씁니다.
@@ -278,12 +289,47 @@ class Gen {
         final: false,
         write: (k, v) => `${access(o, k)} = ${v}, ${h} = true`,
       };
-      cond = `(${o} = {}, ${h} = false, ${pats.map((p) => paren(this.cond(p, input, sink))).join(' || ')})`;
+      parts = [`(${o} = {}, ${h} = false, ${pats.map((p) => paren(this.cond(p, input, sink))).join(' || ')})`];
       sel = { code: () => `${h} ? (${JSON.stringify(ANON)} in ${o} ? ${o}[${JSON.stringify(ANON)}] : ${o}) : ${this.inputWhole()}` };
     }
     const whole: HArg = { code: () => this.inputWhole(), tuple: input.tuple };
-    if (arm.guard) cond = and([cond, `${this.ref(syn2ref(arm.guard))}(${this.inputWhole()})`]);
-    return `if (${cond}) {\n${this.handler(arm.handler, [sel ?? whole, whole], mode, tail)}\n}`;
+    if (arm.guard) parts = [...parts, `${this.ref(syn2ref(arm.guard))}(${this.inputWhole()})`];
+    return { parts: parts.filter((x) => x !== 'true'), body: this.handler(arm.handler, [sel ?? whole, whole], mode, tail) };
+  }
+
+  /**
+   * 갈래들을 출력합니다. 이어진 갈래들이 같은 순수 검사로 시작하면 그 검사를 if 하나로 묶습니다.
+   * 그 사이에 평가할 부작용 있는 인자가 있는 갈래는 묶지 않습니다(평가 순서를 지키려고).
+   */
+  private emitArms(arms: { parts: string[]; body: string; evals: string[] }[], depth: number): string[] {
+    const out: string[] = [];
+    let i = 0;
+    while (i < arms.length) {
+      const a = arms[i]!;
+      if (depth === 0) out.push(...a.evals);
+      const head = a.parts[depth];
+      if (head === undefined) {
+        out.push(`{\n${a.body}\n}`);
+        i++;
+        continue;
+      }
+      let j = i + 1;
+      if (shareable(head)) while (j < arms.length && arms[j]!.evals.length === 0 && arms[j]!.parts[depth] === head) j++;
+      if (j - i === 1) out.push(`if (${and(a.parts.slice(depth))}) {\n${a.body}\n}`);
+      else out.push(`if (${head}) {\n${this.emitArms(arms.slice(i, j), depth + 1).join('\n')}\n}`);
+      i = j;
+    }
+    return out;
+  }
+
+  /** 맨 위 조건을 && 로 이을 조각 목록으로 냅니다(공통 접두 묶기에 씀). */
+  private parts(p: Pat, v: V, sink: Sink): string[] {
+    if (p.t === 'obj') return this.objParts(p, v, sink);
+    if (p.t === 'tuple' && v.tuple) {
+      if (v.tuple.length !== p.items.length) return ['false'];
+      return p.items.flatMap((item, i) => this.parts(item, v.tuple![i]!, sink));
+    }
+    return [this.cond(p, v, sink)];
   }
 
   private terminal(mode: HandlerMode): string {
@@ -382,10 +428,34 @@ class Gen {
         return this.optional(p.p, v, sink);
       case 'or':
         return this.or(p.ps, selectionKeys(p), v, sink);
+      case 'array':
+        return this.array(p.p, v, sink);
     }
   }
 
+  /**
+   * P.array(p): 모든 원소가 맞아야 합니다(ts-pattern 처럼 every 라 희소 배열의 빈 자리는 건너뜀).
+   * 선택은 원소마다 쓸 때마다 키별 배열에 쌓이고, 다 맞았을 때만 바깥에 배열로 옮깁니다. 빈 배열이면 키마다 [] 입니다.
+   */
+  private array(sub: Pat | null, v: V, sink: Sink): string {
+    const isArr = `Array.isArray(${v.code})`;
+    if (!sub) return isArr;
+    const e = this.opts.fresh('e');
+    const keys = selectionKeys(sub);
+    if (keys.length === 0 || sink === DISCARD) {
+      return and([isArr, `${v.code}.every((${e}) => ${paren(this.cond(sub, { code: e }, DISCARD))})`]);
+    }
+    const local = new Map(keys.map((k) => [k, this.tmp('arr')]));
+    const push: Sink = { final: false, write: (k, val) => `${local.get(k)}.push(${val})` };
+    const init = keys.map((k) => `${local.get(k)} = []`).join(', ');
+    return and([isArr, `(${init}, ${v.code}.every((${e}) => ${paren(this.cond(sub, { code: e }, push))}))`, commit(sink, keys, local)]);
+  }
+
   private obj(p: Extract<Pat, { t: 'obj' }>, v: V, sink: Sink): string {
+    return and(this.objParts(p, v, sink));
+  }
+
+  private objParts(p: Extract<Pat, { t: 'obj' }>, v: V, sink: Sink): string[] {
     const parts: string[] = [];
     if (!v.obj) parts.push(`typeof ${v.code} === "object" && ${v.code} !== null`);
     for (const { key, p: sub } of p.props) {
@@ -393,7 +463,7 @@ class Gen {
       if (sub.t !== 'optional' && !rejectsUndefined(sub)) parts.push(`${JSON.stringify(key)} in ${v.code}`);
       parts.push(this.child(sub, access(v.code, key), sink));
     }
-    return and(parts);
+    return parts;
   }
 
   private tuple(p: Extract<Pat, { t: 'tuple' }>, v: V, sink: Sink): string {
@@ -478,6 +548,49 @@ function varSink(vars: Map<string, string>, final: boolean): Sink {
 function commit(sink: Sink, keys: string[], local: Map<string, string>): string {
   const ws = keys.map((k) => sink.write(k, local.get(k)!)).filter((x) => x !== null);
   return ws.length ? `(${ws.join(', ')}, true)` : 'true';
+}
+
+/** 부작용·대입·호출이 없는 검사만 갈래끼리 나눠 씁니다. */
+function shareable(part: string): boolean {
+  return /^typeof [\w$.]+ === "object" && [\w$.]+ !== null$/.test(part) || /^[\w$.]+ === ("[^"\\]*"|-?\d+(\.\d+)?|true|false|null|void 0)$/.test(part) || /^"[^"\\]*" in [\w$.]+$/.test(part);
+}
+
+/**
+ * 핸들러에서 다시 읽어도 되는 선택 키입니다: 패턴 전체에서 한 번만 고르고, 그 자리가 final(실패하면 갈래 전체 실패)인 키.
+ * union·optional·array 안은 값이 실행에 따라 달라지므로 뺍니다.
+ */
+function lazyKeys(p: Pat): Set<string> {
+  const count = new Map<string, number>();
+  const dynamic = new Set<string>();
+  const walk = (q: Pat, fin: boolean) => {
+    switch (q.t) {
+      case 'obj': q.props.forEach((x) => walk(x.p, fin)); break;
+      case 'tuple': q.items.forEach((x) => walk(x, fin)); break;
+      case 'and': q.ps.forEach((x) => walk(x, fin)); break;
+      case 'select':
+        count.set(q.key, (count.get(q.key) ?? 0) + 1);
+        if (!fin) dynamic.add(q.key);
+        if (q.p) walk(q.p, fin);
+        break;
+      case 'or': q.ps.forEach((x) => walk(x, false)); break;
+      case 'optional': walk(q.p, false); break;
+      case 'array': if (q.p) walk(q.p, false); break;
+    }
+  };
+  walk(p, true);
+  return new Set([...count].filter(([k, n]) => n === 1 && !dynamic.has(k)).map(([k]) => k));
+}
+
+function callsUser(p: Pat): boolean {
+  switch (p.t) {
+    case 'guard': case 'instanceOf': return true;
+    case 'obj': return p.props.some((x) => callsUser(x.p));
+    case 'tuple': return p.items.some(callsUser);
+    case 'and': case 'or': return p.ps.some(callsUser);
+    case 'not': case 'optional': case 'shape': return callsUser(p.p);
+    case 'select': case 'array': return p.p !== null && callsUser(p.p);
+    default: return false;
+  }
 }
 
 function singleUse(p: Pat): boolean {

@@ -6,9 +6,11 @@ import { literal } from './scenarios/literal.ts';
 import { reducer } from './scenarios/reducer.ts';
 import { fsm } from './scenarios/fsm.ts';
 import { guards } from './scenarios/guards.ts';
+import { loadCompiled, withPatty } from './patty.ts';
 
 const N = 1024;
-const scenarios: Scenario[] = [literal, reducer, fsm, guards];
+const compiled = await loadCompiled();
+const scenarios: Scenario[] = [literal, reducer, fsm, guards].map((sc) => withPatty(sc, compiled));
 const only = process.argv[2];
 
 verify(scenarios, N);

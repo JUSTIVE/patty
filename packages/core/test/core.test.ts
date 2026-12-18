@@ -197,3 +197,17 @@ describe('평가 순서', () => {
     expect(log).toEqual(ref);
   });
 });
+
+describe('가드가 입력을 바꿀 때', () => {
+  it('선택은 가드 전에 읽은 값입니다', () => {
+    const h = new Holes();
+    const site: MatchSite = {
+      input: h.expr('x'), position: 'return',
+      arms: [{ k: 'with', patterns: [obj({ a: call(pm('select')) })], guard: h.arrow(['v'], '(v.a = 2, true)'), handler: h.arrow(['a'], 'a') }],
+      terminal: { k: 'otherwise', handler: h.arrow([], '0') },
+    };
+    const { fn } = build(h, site, ['x']);
+    const ref = match<any>({ a: 1 }).with({ a: P.select() }, (v) => ((v.a = 2), true), (a) => a).otherwise(() => 0);
+    expect(fn({ a: 1 })).toBe(ref);
+  });
+});
