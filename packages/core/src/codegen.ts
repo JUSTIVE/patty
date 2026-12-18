@@ -15,6 +15,16 @@ export interface CompileOptions {
   fresh(hint: string): string;
   /** ts-pattern 의 NonExhaustiveError 를 가리키는 식별자를 돌려줍니다(프런트엔드가 import 를 더함). */
   nonExhaustiveError(): string;
+  /**
+   * 식 자리에서 임시 변수를 match 를 둘러싼 가장 가까운 함수(또는 모듈)에 선언할 수 있으면 true 입니다.
+   * 그러면 IIFE 대신 삼항 식을 내고, 선언할 이름을 `temps` 로 돌려줍니다.
+   */
+  exprTemps?: boolean;
+  /**
+   * 식 자리에서 핸들러를 인라인하려고 매개변수 이름을 새 이름으로 바꿉니다(함수 본문 안 참조까지).
+   * 없으면 식 자리의 핸들러는 호출합니다.
+   */
+  renameParam?(fnHole: HoleId, name: string): string;
 }
 
 export interface CompileOutput {
@@ -23,10 +33,11 @@ export interface CompileOutput {
    * - return: 문장 목록. 모든 경로가 return·throw 로 끝납니다.
    * - assign: 문장 목록. 끝나면 `resultVar` 에 결과가 들어 있습니다.
    * - statement: 문장 목록.
-   * - expression: 식 하나(IIFE).
+   * - expression: 식 하나. exprTemps 면 삼항 식이고 `temps` 를 선언해야 하며, 아니면 IIFE 입니다.
    */
   code: string;
   resultVar?: string;
+  temps?: string[];
   /** 모듈 최상위에 둘 선언입니다(갇힌 변수가 없는 술어 함수). */
   hoisted: string[];
 }
@@ -100,9 +111,10 @@ class Gen {
 
   run(): CompileOutput {
     const { site } = this;
-    if (site.position === 'expression' && hasAwaitOrYield(site)) {
+    if (site.position === 'expression' && !this.opts.exprTemps && hasAwaitOrYield(site)) {
       throw new PattyError('PATTY006', '`await`·`yield` 가 들어 있는 match 를 식 자리에서 풀 수 없습니다. `const x = match(...)` 처럼 문장으로 꺼내세요.', site.loc);
     }
+    if (site.position === 'expression' && this.opts.exprTemps) return this.runExpr();
     const mode: HandlerMode = site.position === 'assign' ? 'assign' : site.position === 'statement' ? 'statement' : 'return';
     if (mode === 'assign') this.resultVar = this.opts.fresh('result');
     if (mode !== 'return') this.label = this.opts.fresh('match');
@@ -114,7 +126,7 @@ class Gen {
     body.push(...this.evals[site.arms.length]!);
     body.push(this.terminal(mode));
 
-    const decl = [...head, ...(this.lets.length ? [`let ${this.lets.join(', ')};`] : [])];
+    const decl = [...head.map(([n, v]) => `const ${n} = ${v};`), ...(this.lets.length ? [`let ${this.lets.join(', ')};`] : [])];
     const stmts = [...decl, ...body].join('\n');
     let code: string;
     switch (site.position) {
@@ -134,15 +146,93 @@ class Gen {
     return { code, resultVar: this.resultVar, hoisted: this.hoisted };
   }
 
+  /**
+   * 식 자리: `(입력 대입, 조건1 ? 핸들러1 : 조건2 ? 핸들러2 : … : 종결)` 삼항 사슬입니다.
+   * 공통 접두 묶기는 하지 않습니다(묶으면 실패 갈래를 양쪽에 복제해야 함).
+   */
+  private runExpr(): CompileOutput {
+    const { site } = this;
+    const head = this.bindInput();
+    this.prepass();
+    const seq = (xs: string[]) => xs.map((x) => x.replace(/;$/, ''));
+    const arms = site.arms.map((arm, i) => ({ ...this.armExpr(arm, this.tail(i)), evals: seq(this.evals[i]!) }));
+    let chain = (() => {
+      const evals = seq(this.evals[site.arms.length]!);
+      const t = this.terminalExpr();
+      return evals.length ? `(${[...evals, t].join(', ')})` : t;
+    })();
+    for (let i = arms.length - 1; i >= 0; i--) {
+      const a = arms[i]!;
+      const cond = and(a.parts);
+      const test = a.evals.length ? `(${[...a.evals, cond].join(', ')})` : paren(cond);
+      chain = `${test} ? ${paren(a.body)} : ${chain}`;
+    }
+    const temps = [...head.map(([n]) => n), ...this.lets];
+    const assigns = head.map(([n, v]) => `${n} = ${v}`);
+    return { code: `(${[...assigns, chain].join(', ')})`, temps, hoisted: this.hoisted };
+  }
+
+  private armExpr(arm: Arm, tail: string[]): { parts: string[]; body: string } {
+    const { parts, args } = this.armMatch(arm);
+    return { parts, body: this.handlerExpr(arm.handler, args, tail) };
+  }
+
+  private terminalExpr(): string {
+    const t = this.site.terminal;
+    const tuple = this.input.tuple;
+    const whole: HArg = { code: () => this.inputWhole(), tuple };
+    if (t.k === 'otherwise' || (t.k === 'exhaustive' && t.handler)) return this.handlerExpr(t.handler!, [whole], []);
+    const value = tuple ? `[${tuple.map((e) => e.code).join(', ')}]` : this.inputWhole();
+    // 맞는 갈래가 없을 때만 지나는 길이라 여기서만 함수를 만듭니다.
+    return `(() => {\nthrow new ${this.opts.nonExhaustiveError()}(${value});\n})()`;
+  }
+
+  /** 식 자리 핸들러: 매개변수를 새 이름으로 바꿀 수 있으면 `(p = 값, 본문)` 으로 인라인하고, 아니면 호출합니다. */
+  private handlerExpr(h: Syn, args: HArg[], tail: string[]): string {
+    const fn = h.k === 'hole' ? h.facts.fn : undefined;
+    let value: string | undefined;
+    if (h.k === 'hole' && fn && this.opts.renameParam && fn.arrow && !fn.async && !fn.generator && fn.body.kind === 'expr') {
+      const binds = this.bindParamsExpr(h.id, fn.params, args);
+      if (binds) value = `(${[...binds, holeName(fn.body.hole)].join(', ')})`;
+    }
+    value ??= `${this.ref(syn2ref(h))}(${args.map((a) => a.code()).join(', ')})`;
+    if (!tail.length) return value;
+    const r = this.tmp('ret');
+    return `(${[`${r} = ${value}`, ...tail.map((x) => x.replace(/;$/, '')), r].join(', ')})`;
+  }
+
+  /** 매개변수 묶기를 대입 식 목록으로 냅니다. 이름만 바꿔서 될 모양이 아니면 null 입니다. */
+  private bindParamsExpr(fnHole: HoleId, params: Param[], args: HArg[]): string[] | null {
+    const out: string[] = [];
+    const rename = (name: string) => {
+      const n = this.opts.renameParam!(fnHole, name);
+      this.lets.push(n);
+      return n;
+    };
+    for (const [i, p] of params.entries()) {
+      const arg = args[i];
+      if (p.k === 'id') out.push(`${rename(p.name)} = ${arg ? arg.code() : 'void 0'}`);
+      else if (p.k === 'obj' && p.props && arg?.vars && p.props.every((q) => arg.vars!.has(q.key))) {
+        for (const q of p.props) out.push(`${rename(q.local)} = ${arg.vars.get(q.key)}`);
+      } else if (p.k === 'arr' && p.elems && arg?.tuple) {
+        p.elems.forEach((e, j) => {
+          if (e !== null) out.push(`${rename(e)} = ${arg.tuple![j]?.code ?? 'void 0'}`);
+        });
+      } else return null;
+    }
+    return out;
+  }
+
   // ── 입력과 원본 조각 ───────────────────────────────────────────
 
-  private bindInput(): string[] {
+  /** 입력을 담을 [이름, 값] 목록입니다. 문장 자리는 const, 식 자리는 대입으로 씁니다. */
+  private bindInput(): [string, string][] {
     const { input } = this.site;
     if (input.k === 'arr' && !input.items.some((i) => i.k === 'spread')) {
-      const lines: string[] = [];
+      const lines: [string, string][] = [];
       const elems: V[] = input.items.map((item) => {
         const name = this.opts.fresh('in');
-        lines.push(`const ${name} = ${this.synValue(item)};`);
+        lines.push([name, this.synValue(item)]);
         return { code: name, obj: item.k === 'hole' ? item.facts.nonNullObject : false };
       });
       // 튜플 전체가 필요해지면(핸들러 인자·가드·튜플 아닌 패턴) 한 번만 만듭니다.
@@ -151,7 +241,7 @@ class Gen {
       const materialize = () => {
         if (!whole) {
           whole = this.opts.fresh('in');
-          lines.splice(wholeDecl, 0, `const ${whole} = [${elems.map((e) => e.code).join(', ')}];`);
+          lines.splice(wholeDecl, 0, [whole, `[${elems.map((e) => e.code).join(', ')}]`]);
         }
         return whole;
       };
@@ -168,7 +258,7 @@ class Gen {
     const name = this.opts.fresh('in');
     this.inputWhole = () => name;
     this.input = { code: name, obj: input.k === 'hole' ? input.facts.nonNullObject : false };
-    return [`const ${name} = ${this.synValue(input)};`];
+    return [[name, this.synValue(input)]];
   }
 
   private synValue(s: Syn): string {
@@ -248,11 +338,17 @@ class Gen {
   // ── 갈래 ─────────────────────────────────────────────────────
 
   private arm(arm: Arm, mode: HandlerMode, tail: string[]): { parts: string[]; body: string } {
+    const { parts, args } = this.armMatch(arm);
+    return { parts, body: this.handler(arm.handler, args, mode, tail) };
+  }
+
+  /** 갈래의 조건 조각과 핸들러 인자입니다. */
+  private armMatch(arm: Arm): { parts: string[]; args: HArg[] } {
     const input = this.input;
     if (arm.k === 'when') {
       const whole = this.inputWhole();
       const cond = `${this.ref(syn2ref(arm.pred))}(${whole})`;
-      return { parts: [cond], body: this.handler(arm.handler, [{ code: () => whole }, { code: () => whole }], mode, tail) };
+      return { parts: [cond], args: [{ code: () => whole }, { code: () => whole }] };
     }
     const pats = arm.patterns.map((p) => normalizePattern(p, arm.loc));
     let parts: string[];
@@ -294,7 +390,7 @@ class Gen {
     }
     const whole: HArg = { code: () => this.inputWhole(), tuple: input.tuple };
     if (arm.guard) parts = [...parts, `${this.ref(syn2ref(arm.guard))}(${this.inputWhole()})`];
-    return { parts: parts.filter((x) => x !== 'true'), body: this.handler(arm.handler, [sel ?? whole, whole], mode, tail) };
+    return { parts: parts.filter((x) => x !== 'true'), args: [sel ?? whole, whole] };
   }
 
   /**

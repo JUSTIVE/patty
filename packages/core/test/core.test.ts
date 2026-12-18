@@ -17,10 +17,10 @@ const POSITIONS: Position[] = ['return', 'assign', 'statement', 'expression'];
 /** 같은 match 를 ts-pattern 과 컴파일 결과로 돌려 결과(또는 오류)를 비교합니다. */
 function same(name: string, make: (h: Holes, position: Position) => MatchSite, reference: (x: any) => unknown, inputs = INPUTS) {
   describe(name, () => {
-    for (const position of POSITIONS.filter((p) => p !== 'statement')) {
-      it(position, () => {
+    for (const [position, ternary] of [...POSITIONS.filter((p) => p !== 'statement').map((p) => [p, false] as const), ['expression', true] as const]) {
+      it(ternary ? 'expression(삼항)' : position, () => {
         const h = new Holes();
-        const { fn, code } = build(h, make(h, position), ['x']);
+        const { fn, code } = build(h, make(h, position), ['x'], ternary);
         for (const x of inputs) {
           expect(outcome(() => fn(x)), `입력 ${String(x)}\n${code}`).toBe(outcome(() => reference(x)));
         }

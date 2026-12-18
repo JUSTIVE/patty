@@ -170,10 +170,25 @@ describe('출력 모양', () => {
     `)).toThrow(/PATTY001/);
   });
 
-  it('식 자리에서 await 가 있으면 PATTY006 입니다', () => {
-    expect(() => compile(`
+  it('식 자리에서도 await 를 쓸 수 있습니다(삼항 출력)', async () => {
+    const src = `
+      import { match, P } from 'ts-pattern';
+      export const f = async (x: any) => [match(await x).with(1, () => 'one').with(P.number, (n) => n * 2).otherwise(() => 0)];
+    `;
+    const { code } = compile(src);
+    expect(code).not.toMatch(/=> \{\s*throw|\(\(\) =>/);
+    const ours = load(code).f;
+    const ref = load(compile(src, false).code).f;
+    for (const v of [1, 2, 'x']) expect(await ours(Promise.resolve(v))).toEqual(await ref(Promise.resolve(v)));
+  });
+
+  it('매개변수 기본값 안의 match 는 IIFE 로 냅니다(임시 변수를 둘 함수 본문이 없음)', () => {
+    const src = `
       import { match } from 'ts-pattern';
-      export const f = async (x: any) => [match(await x).with(1, () => 1).otherwise(() => 0)];
-    `)).toThrow(/PATTY006/);
+      export function f(x: any, y = match(x).with(1, () => 'one').otherwise(() => 'other')) { return y; }
+    `;
+    const { code } = compile(src);
+    expect(code).toMatch(/\(\(\) => \{/);
+    expect(load(code).f(1)).toBe('one');
   });
 });

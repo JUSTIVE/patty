@@ -72,7 +72,7 @@ export default function pattyBabel(_api: unknown, options: PattyBabelOptions = {
         // 바깥 사슬의 핸들러 안에 있는 사슬을 먼저 바꿉니다.
         roots.sort((a, b) => b.depth - a.depth);
 
-        const ctx: Ctx = { program, imports, file, typeOf, holes: new Map(), next: 0, neName: undefined, frames: new Map() };
+        const ctx: Ctx = { program, imports, file, typeOf, holes: new Map(), next: 0, neName: undefined, frames: new Map(), fnPaths: new Map() };
         for (const { path } of roots) {
           if (path.removed || !path.node) continue;
           const chain = readChain(path, ctx);
@@ -150,6 +150,8 @@ interface Ctx {
   neName: string | undefined;
   /** 진단 위치 → 코드 프레임을 만들 경로 */
   frames: Map<string, NodePath>;
+  /** 함수 리터럴 구멍 → 그 함수 경로(식 자리 인라인 때 매개변수 이름을 바꿈) */
+  fnPaths: Map<number, NodePath<t.Function>>;
 }
 
 interface Chain {
@@ -218,11 +220,21 @@ function compileChain(chain: Chain, ctx: Ctx): void {
       else term = { k: 'run' };
     }
     const site: MatchSite = { input: inputSyn(args[0]!, ctx), arms, terminal: term!, position, loc: locOf(terminal.node, ctx.file) };
+    const anchor = position === 'expression' ? tempAnchor(terminal) : null;
     const out = compileMatch(site, {
       fresh: (hint) => terminal.scope.generateUid(hint),
       nonExhaustiveError: () => nonExhaustiveName(ctx),
+      exprTemps: !!anchor,
+      renameParam: (id, name) => {
+        const fn = ctx.fnPaths.get(id)!;
+        const next = terminal.scope.generateUid(name);
+        fn.scope.rename(name, next);
+        return next;
+      },
     });
     splice(terminal, position, out.code, out.resultVar, ctx);
+    // 사슬을 바꾼 뒤에 선언합니다(화살표 식 본문을 블록으로 먼저 바꾸면 사슬 경로가 무효가 됨).
+    if (anchor && out.temps?.length) declareTemps(anchor, out.temps);
     if (out.hoisted.length) hoist(out.hoisted.join('\n'), ctx);
   } catch (e) {
     if (e instanceof PattyError) {
@@ -371,6 +383,7 @@ function hole(p: NodePath, ctx: Ctx): Syn {
   if (loc) ctx.frames.set(key(loc), p);
   const inner = unwrapPath(p);
   const fn = inner.isArrowFunctionExpression() || inner.isFunctionExpression() ? fnFacts(inner, ctx) : undefined;
+  if (fn) ctx.fnPaths.set(id, inner as NodePath<t.Function>);
   let kind: ValueKind | undefined;
   const facts: HoleFacts = {
     pure: isPure(node),
@@ -544,6 +557,36 @@ function positionOf(terminal: NodePath): Position {
 function inStatementList(decl: NodePath): boolean {
   const target = decl.parentPath?.isExportNamedDeclaration() ? decl.parentPath : decl;
   return typeof target.key === 'number' && Array.isArray(target.container);
+}
+
+/**
+ * 식 자리 임시 변수를 선언할 문장입니다. match 를 둘러싼 가장 가까운 함수 안의 문장이어야 합니다
+ * (함수 밖에 두면 가드를 거친 재귀 호출이 임시 변수를 덮어씀). 매개변수 기본값·클래스 필드처럼 그런 문장이 없으면 null 이고, 그때는 IIFE 를 씁니다.
+ */
+function tempAnchor(terminal: NodePath): { kind: 'stmt'; path: NodePath } | { kind: 'arrow'; path: NodePath<t.ArrowFunctionExpression> } | null {
+  const fn = terminal.getFunctionParent();
+  const stmt = terminal.getStatementParent();
+  if (stmt && stmt.getFunctionParent() === fn && (!fn || fn.isAncestor(stmt))) {
+    let anchor: NodePath = stmt;
+    while (anchor.parentPath?.isLabeledStatement()) anchor = anchor.parentPath;
+    return { kind: 'stmt', path: anchor };
+  }
+  if (fn?.isArrowFunctionExpression() && !t.isBlockStatement(fn.node.body) && (fn.get('body') as NodePath).isAncestor(terminal)) {
+    return { kind: 'arrow', path: fn };
+  }
+  return null;
+}
+
+function declareTemps(anchor: NonNullable<ReturnType<typeof tempAnchor>>, temps: string[]): void {
+  const decl = t.variableDeclaration('let', temps.map((n) => t.variableDeclarator(t.identifier(n))));
+  if (anchor.kind === 'arrow') {
+    const body = anchor.path.node.body as t.Expression;
+    anchor.path.get('body').replaceWith(t.blockStatement([decl, t.returnStatement(body)]));
+    return;
+  }
+  const at = anchor.path;
+  if (typeof at.key === 'number' && Array.isArray(at.container)) at.insertBefore(decl);
+  else at.replaceWith(t.blockStatement([decl, at.node as t.Statement]));
 }
 
 function splice(terminal: NodePath<t.CallExpression>, position: Position, code: string, resultVar: string | undefined, ctx: Ctx): void {

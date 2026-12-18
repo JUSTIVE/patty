@@ -7,7 +7,16 @@ import { bodyName, compileMatch, holeName, type FnFacts, type HoleFacts, type Ma
 
 export class Holes {
   private texts = new Map<number, string>();
+  private bodies = new Map<number, number>();
   private n = 0;
+
+  /** 식 자리 인라인용: 함수 본문 텍스트에서 매개변수 이름을 바꿉니다(시험용 단어 단위 치환). */
+  rename(fnHole: number, name: string): string {
+    const body = this.bodies.get(fnHole)!;
+    const next = `${name}$r${fnHole}`;
+    this.texts.set(body, this.texts.get(body)!.replace(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g'), next));
+    return next;
+  }
 
   expr(text: string, facts: Partial<HoleFacts> = {}): Syn & { k: 'hole' } {
     const id = this.n++;
@@ -26,7 +35,9 @@ export class Holes {
       closed: opts.closed ?? false,
     };
     const text = `(${ps.map((p) => ('text' in p ? p.text : '')).join(', ')}) => ${opts.block ? body : `(${body})`}`;
-    return this.expr(text, { fn });
+    const h = this.expr(text, { fn });
+    this.bodies.set(h.id, bodyId);
+    return h;
   }
 
   fill(code: string): string {
@@ -48,16 +59,17 @@ export const call = (callee: Syn, ...args: Syn[]): Syn => ({ k: 'call', callee, 
 /**
  * site 를 컴파일해 `(env) => 결과` 함수로 돌려줍니다. env 의 키는 원본 텍스트에서 쓰는 지역 변수입니다.
  */
-export function build(h: Holes, site: MatchSite, envNames: string[]): { fn: (...env: any[]) => any; code: string } {
+export function build(h: Holes, site: MatchSite, envNames: string[], ternary = false): { fn: (...env: any[]) => any; code: string } {
   let n = 0;
   const out = compileMatch(site, {
     fresh: (hint) => `$${hint}${n++}`,
     nonExhaustiveError: () => 'NonExhaustiveError',
+    ...(ternary ? { exprTemps: true, renameParam: (id: number, name: string) => h.rename(id, name) } : {}),
   });
   let body: string;
   switch (site.position) {
     case 'return': body = out.code; break;
-    case 'expression': body = `return ${out.code};`; break;
+    case 'expression': body = `${out.temps?.length ? `let ${out.temps.join(', ')};\n` : ''}return ${out.code};`; break;
     case 'assign': body = `${out.code}\nreturn ${out.resultVar};`; break;
     case 'statement': body = `${out.code}\nreturn 'done';`; break;
   }

@@ -114,16 +114,25 @@ const arm = fc.oneof(
   { weight: 1, arbitrary: pattern.map((p) => ({ patterns: [p], guard: true })) },
 );
 
+/** match 식을 놓을 자리입니다. 자리마다 출력 모양(문장·삼항)이 다릅니다. */
+const POSITIONS = {
+  return: (m: string) => `export const f = (x: any) => ${m};`,
+  expression: (m: string) => `export const f = (x: any) => [${m}][0];`,
+  assignExpr: (m: string) => `export function f(x: any) { let out: any; out = ${m}; return out; }`,
+  assign: (m: string) => `export function f(x: any) { const r = ${m}; return r; }`,
+};
+
 const source = fc.record({
   arms: fc.array(arm, { minLength: 1, maxLength: 4 }),
   exhaustive: fc.boolean(),
-}).map(({ arms, exhaustive }) => {
+  position: fc.constantFrom(...(Object.keys(POSITIONS) as (keyof typeof POSITIONS)[])),
+}).map(({ arms, exhaustive, position }) => {
   const withs = arms.map((a, i) => {
     const args = [...a.patterns, ...(a.guard ? ['(v: any) => !Array.isArray(v)'] : []), `(s: any, i: any) => [${i}, s, s === i]`];
     return `.with(${args.join(', ')})`;
   });
   const end = exhaustive ? '.exhaustive()' : `.otherwise((v: any) => ['otherwise', v])`;
-  return `import { match, P } from 'ts-pattern';\nexport const f = (x: any) => (match(x) as any)${withs.join('')}${end};`;
+  return `import { match, P } from 'ts-pattern';\n${POSITIONS[position](`(match(x) as any)${withs.join('')}${end}`)}`;
 });
 
 describe('차등 퍼징', () => {
