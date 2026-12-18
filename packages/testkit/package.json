@@ -15,7 +15,8 @@
     "fast-check": "5.0.1",
     "ts-pattern": "5.9.2",
     "@patty/oxc": "workspace:*",
-    "@patty/runtime": "workspace:*"
+    "@patty/runtime": "workspace:*",
+    "@swc/core": "1.16.31"
   },
   "exports": {
     ".": "./src/index.ts"

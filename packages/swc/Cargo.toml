@@ -1,0 +1,23 @@
+[package]
+name = "patty_swc"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "patty: compiles ts-pattern match expressions at build time (SWC plugin)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# @swc/core 1.16.31 과 같은 커밋의 swc_core 입니다(Wasm 플러그인은 하위 호환이 없어 정확히 맞춥니다).
+swc_core = { version = "=87.0.1", features = ["ecma_plugin_transform", "ecma_parser", "ecma_utils"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ryu-js = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true

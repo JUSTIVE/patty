@@ -4,11 +4,12 @@
   "type": "module",
   "packageManager": "pnpm@10.0.0",
   "scripts": {
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm build:swc && pnpm -r --if-present test",
     "bench": "pnpm --filter @patty/bench bench",
     "typecheck": "tsc -p bench && tsc -p packages/core && tsc -p packages/types && tsc -p packages/babel && tsc -p packages/oxc && tsc -p packages/testkit && tsc -p packages/unplugin && tsc -p packages/conformance",
     "fuzz": "FUZZ_RUNS=5000 pnpm --filter @patty/testkit test",
-    "conformance": "pnpm --filter @patty/conformance fetch && pnpm --filter @patty/conformance report"
+    "conformance": "pnpm --filter @patty/conformance fetch && pnpm --filter @patty/conformance report",
+    "build:swc": "cd packages/swc && cargo build --release --target wasm32-wasip1"
   },
   "devDependencies": {
     "@types/node": "24",

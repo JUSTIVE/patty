@@ -17,6 +17,7 @@
     "@patty/oxc": "workspace:*",
     "@patty/types": "workspace:*",
     "oxc-parser": "0.163.0",
-    "@patty/runtime": "workspace:*"
+    "@patty/runtime": "workspace:*",
+    "@swc/core": "1.16.31"
   }
 }

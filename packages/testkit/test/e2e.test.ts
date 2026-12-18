@@ -233,7 +233,8 @@ describe.each(FRONTENDS)('%s', (frontend) => {
         export const f = (x: any, LIMIT: number) => match(x).with(isBig, () => 'big').otherwise(() => '-');
       `;
       const code = compile(frontend, src);
-      expect(code).toMatch(/@patty\/runtime/);
+      // SWC 는 hygiene 이 바인딩을 지켜 가려져도 안전하게 펼칩니다(그래서 런타임 조각이 필요 없음).
+      if (frontend !== 'swc') expect(code).toMatch(/@patty\/runtime/);
       for (const x of [1, 5, 'a']) expect(load(code).f(x, 100)).toBe(load(compile('none', src)).f(x, 100));
     });
 
@@ -256,7 +257,7 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       `;
       // 패턴 상수 선언은 남지만(P 를 계속 씀), match 는 펼친 패턴으로 컴파일됩니다.
       const code = compile(frontend, src);
-      expect(code).toMatch(/_in\.type === "inc" && typeof _in\.by === "number"/);
+      expect(code).toMatch(/_in\d*\.type === "inc" && typeof _in\d*\.by === "number"/);
       expect(load(code).f({ type: 'inc', by: 1 })).toBe('inc');
     });
   });
@@ -267,7 +268,7 @@ describe.each(FRONTENDS)('%s', (frontend) => {
         import { match, P } from 'ts-pattern';
         export const f = (x: 'a' | 'b') => match(x).with('a', () => 1).with('b', () => 2).exhaustive();
       `).code;
-      expect(out).toMatch(/import \{ NonExhaustiveError as _NonExhaustiveError \} from 'ts-pattern'/);
+      expect(out).toMatch(/import \{ NonExhaustiveError as _NonExhaustiveError\d* \} from ['"]ts-pattern['"]/);
       expect(out).not.toMatch(/\bmatch\b|\bP\b/);
     });
 
@@ -279,8 +280,8 @@ describe.each(FRONTENDS)('%s', (frontend) => {
         }
       `).code;
       // 프런트엔드마다 괄호 모양만 다릅니다(Babel 은 다시 찍고, oxc 는 원본을 그대로 씀).
-      expect(out).toMatch(/^\s*const _fn = \(*n\)? => n > 100\)*;/m);
-      expect(out).toMatch(/\(+n\)? => n > limit\)+\(_in\)/);
+      expect(out).toMatch(/^\s*const _fn\d* = \(*n\)?\s*=>\s*n > 100\)*;/m);
+      expect(out).toMatch(/\(+n\)?\s*=>\s*n > limit\)+\(_in\d*\)/);
     });
 
     it('patty-ignore 가 붙은 match 는 그대로 두고 보고합니다', () => {
@@ -293,7 +294,8 @@ describe.each(FRONTENDS)('%s', (frontend) => {
           return a + b;
         };
       `);
-      expect({ compiled, ignored }).toMatchObject({ compiled: 1, ignored: [{ line: 5 }] });
+      // SWC 플러그인은 개수 보고를 돌려줄 길이 없습니다.
+      if (frontend !== 'swc') expect({ compiled, ignored }).toMatchObject({ compiled: 1, ignored: [{ line: 5 }] });
       expect(ts).toMatch(/\.with\(1/);
       expect(load(compile('none', ts)).f(1)).toBe('oneONE');
     });

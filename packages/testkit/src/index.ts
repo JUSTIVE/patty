@@ -8,20 +8,38 @@ import presetTypescript from '@babel/preset-typescript';
 import patty from '@patty/babel';
 import { transform as oxcTransform } from '@patty/oxc';
 import { createTypeProvider } from '@patty/types';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-export type Frontend = 'babel' | 'oxc' | 'none';
-export const FRONTENDS = ['babel', 'oxc'] as const;
+export type Frontend = 'babel' | 'oxc' | 'swc' | 'none';
+export const FRONTENDS = ['babel', 'oxc', 'swc'] as const;
+
+/** SWC 플러그인(Wasm)입니다. packages/swc 에서 `cargo build --release --target wasm32-wasip1` 로 만듭니다. */
+export const SWC_WASM = join(import.meta.dirname, '..', '..', 'swc', 'target', 'wasm32-wasip1', 'release', 'patty_swc.wasm');
+
 
 const require_ = createRequire(import.meta.url);
+const swc = require_('@swc/core') as typeof import('@swc/core');
 export const FILE = join(import.meta.dirname, '..', 'test', 'virtual', 'case.ts');
 
 /** 소스를 프런트엔드로 바꾼 TS 출력입니다(타입 표기 남음). */
 // 언어 서비스는 만들기가 비싸므로 하나를 두고 파일 내용만 바꿉니다(번들러 연결과 같은 방식).
 const typeProvider = createTypeProvider({ files: { [FILE]: '' } });
 
+/**
+ * 프런트엔드로 바꾼 출력입니다. Babel·oxc 는 타입 표기가 남은 TS, SWC 는 타입을 지운 JS 입니다.
+ * SWC 플러그인은 개수 보고를 돌려줄 길이 없어 compiled 가 -1 입니다.
+ */
 export function pattyOutput(frontend: Exclude<Frontend, 'none'>, source: string): { code: string; compiled: number; ignored: { line: number }[] } {
+  if (frontend === 'swc') {
+    if (!existsSync(SWC_WASM)) throw new Error(`SWC 플러그인이 없습니다: ${SWC_WASM} (pnpm build:swc)`);
+    const out = swc.transformSync(source, {
+      filename: FILE,
+      jsc: { parser: { syntax: 'typescript' }, target: 'es2022', experimental: { plugins: [[SWC_WASM, {}]] } },
+    });
+    return { code: out.code, compiled: -1, ignored: [] };
+  }
   typeProvider.setFile(FILE, source);
   if (frontend === 'oxc') {
     const r = oxcTransform(FILE, source, { typeProvider: () => typeProvider });

@@ -18,8 +18,8 @@ const run = (config: string, out: string, env: Record<string, string> = {}) => {
 };
 const base = run('vitest.baseline.ts', 'upstream/base.json');
 const ignored = JSON.parse(readFileSync(join(dir, 'upstream', 'ignored.json'), 'utf8')) as unknown[];
-for (const frontend of ['oxc', 'babel']) {
-  const ours = run('vitest.patty.ts', `upstream/${frontend}.json`, { FRONTEND: frontend });
+for (const frontend of ['oxc', 'babel', 'swc']) {
+  const ours = frontend === 'swc' ? run('vitest.swc.ts', 'upstream/swc.json') : run('vitest.patty.ts', `upstream/${frontend}.json`, { FRONTEND: frontend });
   const passed = [...base].filter(([, s]) => s === 'passed');
   const same = passed.filter(([k]) => ours.get(k) === 'passed');
   console.log(`${frontend}: 기준 통과 ${passed.length}개 중 ${same.length}개 통과 (patty-ignore ${ignored.length}곳)`);
