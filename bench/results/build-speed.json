@@ -1,0 +1,28 @@
+{
+  "rows": [
+    {
+      "label": "oxc",
+      "msPerFile": 0.80024161375
+    },
+    {
+      "label": "babel",
+      "msPerFile": 1.6343677600000002
+    },
+    {
+      "label": "babel(patty 없이 파싱·출력만)",
+      "msPerFile": 0.9655667712500002
+    },
+    {
+      "label": "swc(Wasm 플러그인)",
+      "msPerFile": 0.7865188537499995
+    },
+    {
+      "label": "swc(플러그인 없이 타입 제거·출력만)",
+      "msPerFile": 0.21332859375
+    }
+  ],
+  "checker": {
+    "firstMs": 382.03379199999927,
+    "changedMs": 29.798749999999927
+  }
+}

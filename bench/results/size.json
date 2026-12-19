@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "label": "@patty/runtime 전부",
+      "minified": 1228,
+      "gzip": 647
+    },
+    {
+      "label": "@patty/runtime matchPattern 만",
+      "minified": 1039,
+      "gzip": 569
+    },
+    {
+      "label": "ts-pattern NonExhaustiveError 만",
+      "minified": 4078,
+      "gzip": 1493
+    },
+    {
+      "label": "ts-pattern 전부",
+      "minified": 7953,
+      "gzip": 2679
+    }
+  ],
+  "swcWasmBytes": 1820596
+}

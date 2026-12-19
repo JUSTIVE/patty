@@ -4,7 +4,7 @@
  * 쓰기: node scripts/bench-all.ts [node|bun ...]
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { fsm } from '../src/scenarios/fsm.ts';
@@ -15,7 +15,8 @@ import { reducer } from '../src/scenarios/reducer.ts';
 const root = join(import.meta.dirname, '..');
 const runtimes = process.argv.slice(2).length ? process.argv.slice(2) : ['node', 'bun'];
 const scenarios = [literal, reducer, fsm, guards];
-const variants = (sc: { variants: Record<string, unknown> }) => ['tsp', 'patty', ...Object.keys(sc.variants).filter((v) => v !== 'tsp')];
+const swc = existsSync(join(root, 'src', 'scenarios', 'literal.patty-swc.ts'));
+const variants = (sc: { variants: Record<string, unknown> }) => ['tsp', 'patty', 'patty-babel', ...(swc ? ['patty-swc'] : []), ...Object.keys(sc.variants).filter((v) => v !== 'tsp')];
 
 for (const rt of runtimes) {
   const rows: { group: string; name: string; avgNsPerCall: number; samples: number[] }[] = [];

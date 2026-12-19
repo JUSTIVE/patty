@@ -1,5 +1,5 @@
 node_modules
 *.log
-bench/src/scenarios/*.patty.ts
+bench/src/scenarios/*.patty*.ts
 packages/conformance/upstream/
 .swc/

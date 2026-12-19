@@ -3,7 +3,7 @@
 English · [한국어](README.ko.md)
 
 A compiler that turns [ts-pattern](https://github.com/gvergnaud/ts-pattern) `match(...)` expressions into plain branching code at build time, producing the same results as ts-pattern at the speed of a hand-written `switch`.
-In benchmarks it is 94–558× faster than ts-pattern and within ±6% of a hand-written decision tree on both V8 and JavaScriptCore (see section 1 of [docs/design.md](docs/design.md), written in Korean).
+In benchmarks it is 89–572× faster than ts-pattern and within ±8% of a hand-written decision tree on both V8 and JavaScriptCore, with every frontend (see [docs/benchmarks.md](docs/benchmarks.md)).
 
 ```ts
 // Input
@@ -127,7 +127,8 @@ pnpm conformance # compare against ts-pattern's test suite (fetches a pinned com
 pnpm typecheck
 pnpm bench                                # Node: each variant in its own process, median of 3 (results in bench/results/)
 pnpm --filter @patty/bench bench:bun      # Bun
-pnpm --filter @patty/bench bench:all      # Node and Bun (about 15 minutes)
+pnpm --filter @patty/bench bench:all      # Node and Bun (about 25 minutes)
 pnpm --filter @patty/bench quirks         # check the ts-pattern semantics patty must preserve
 node bench/scripts/build-speed.ts         # build speed per frontend
+pnpm --filter @patty/bench docs           # measure everything and rewrite docs/benchmarks*.md
 ```

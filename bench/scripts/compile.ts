@@ -1,44 +1,42 @@
 /**
- * 시나리오 파일을 patty 로 컴파일해 `<이름>.patty.ts` 로 씁니다. 타입 표기는 그대로 둡니다.
- * 기본 프런트엔드(oxc)를 씁니다. `--babel` 이면 Babel, `--swc` 면 SWC 플러그인(packages/swc 빌드 필요)을 씁니다.
- * run.ts 는 컴파일된 파일의 tsp 변형을 `patty` 변형으로 더해 잽니다.
+ * 시나리오 파일을 세 프런트엔드로 컴파일합니다(생성 파일, 커밋하지 않음).
+ * - <이름>.patty.ts: oxc(기본) — 타입 표기 남김
+ * - <이름>.patty-babel.ts: Babel — 타입 표기 남김
+ * - <이름>.patty-swc.ts: SWC Wasm 플러그인 — 타입을 지운 JS(.ts 로 써도 Node·Bun 이 읽음). packages/swc 빌드가 없으면 건너뜀
+ * run.ts 는 각 파일의 tsp 변형을 patty·patty-babel·patty-swc 변형으로 더해 잽니다.
  */
 import { transformSync } from '@babel/core';
 import patty from '@patty/babel';
 import { transform } from '@patty/oxc';
-import { transformSync as swcTransform } from '@swc/core';
 import { createTypeProvider } from '@patty/types';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { transformSync as swcTransform } from '@swc/core';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const babel = process.argv.includes('--babel');
-const useSwc = process.argv.includes('--swc');
 const WASM = join(import.meta.dirname, '..', '..', 'packages', 'swc', 'target', 'wasm32-wasip1', 'release', 'patty_swc.wasm');
 const dir = join(import.meta.dirname, '..', 'src', 'scenarios');
-const tsconfig = join(import.meta.dirname, '..', 'tsconfig.json');
-const provider = createTypeProvider({ tsconfig });
-for (const name of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.patty.ts'))) {
+const provider = createTypeProvider({ tsconfig: join(import.meta.dirname, '..', 'tsconfig.json') });
+const hasSwc = existsSync(WASM);
+if (!hasSwc) console.warn(`SWC 플러그인이 없어 patty-swc 를 건너뜁니다: ${WASM} (pnpm build:swc)`);
+
+const frontends: [suffix: string, label: string, run: (filename: string, source: string) => string][] = [
+  ['patty', 'oxc', (filename, source) => transform(filename, source, { typeProvider: () => provider })?.code ?? source],
+  ['patty-babel', 'babel', (filename, source) => transformSync(source, {
+    filename, babelrc: false, configFile: false,
+    plugins: [[patty, { typeProvider: provider }]],
+    parserOpts: { plugins: ['typescript'] },
+  })!.code!],
+  ...(hasSwc ? [['patty-swc', 'swc', (filename: string, source: string) => swcTransform(source, {
+    filename, jsc: { parser: { syntax: 'typescript' }, target: 'es2022', experimental: { plugins: [[WASM, {}]] } },
+  }).code] as [string, string, (f: string, s: string) => string]] : []),
+];
+
+for (const name of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.includes('.patty'))) {
   const filename = join(dir, name);
   const source = readFileSync(filename, 'utf8');
-  let code: string;
-  let compiled: number;
-  if (useSwc) {
-    // SWC 는 타입을 지운 JS 를 냅니다(.ts 로 써도 Node 가 그대로 읽음).
-    code = swcTransform(source, { filename, jsc: { parser: { syntax: 'typescript' }, target: 'es2022', experimental: { plugins: [[WASM, {}]] } } }).code;
-    compiled = (source.match(/\bmatch\(/g) ?? []).length;
-  } else if (babel) {
-    const out = transformSync(source, {
-      filename, babelrc: false, configFile: false,
-      plugins: [[patty, { typeProvider: provider }]],
-      parserOpts: { plugins: ['typescript'] },
-    })!;
-    code = out.code!;
-    compiled = (out.metadata as { patty?: { compiled: number } }).patty?.compiled ?? 0;
-  } else {
-    const r = transform(filename, source, { typeProvider: () => provider });
-    code = r?.code ?? source;
-    compiled = r?.compiled ?? 0;
+  for (const [suffix, label, run] of frontends) {
+    const code = run(filename, source);
+    writeFileSync(join(dir, name.replace(/\.ts$/, `.${suffix}.ts`)), `// 생성 파일: bench/scripts/compile.ts 가 ${name} 을 patty(${label})로 컴파일한 결과입니다.\n${code}\n`);
   }
-  writeFileSync(join(dir, name.replace(/\.ts$/, '.patty.ts')), `// 생성 파일: bench/scripts/compile.ts 가 ${name} 을 patty(${useSwc ? 'swc' : babel ? 'babel' : 'oxc'})로 컴파일한 결과입니다.\n${code}\n`);
-  console.log(`${name}: match ${compiled}개 컴파일`);
+  console.log(`${name}: ${frontends.map(([, l]) => l).join('·')} 로 컴파일`);
 }

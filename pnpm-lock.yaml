@@ -38,6 +38,9 @@ importers:
       '@swc/core':
         specifier: 1.16.31
         version: 1.16.31
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       mitata:
         specifier: 1.0.34
         version: 1.0.34
