@@ -1,17 +1,51 @@
 {
-  "name": "@patty/babel",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@justive/patty-babel",
+  "version": "0.1.0",
+  "description": "Babel plugin that compiles ts-pattern match() expressions into plain branching code",
+  "keywords": [
+    "ts-pattern",
+    "pattern-matching",
+    "compiler",
+    "babel-plugin"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/JUSTIVE/patty#readme",
+  "bugs": "https://github.com/JUSTIVE/patty/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JUSTIVE/patty.git",
+    "directory": "packages/babel"
+  },
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "vitest run" },
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
   "dependencies": {
     "@babel/core": "8.1.8",
     "@babel/generator": "8.1.8",
     "@babel/parser": "8.1.8",
     "@babel/types": "8.1.8",
-    "@patty/core": "workspace:*",
-    "@patty/types": "workspace:*"
+    "@justive/patty-core": "workspace:*",
+    "@justive/patty-types": "workspace:*"
   },
   "devDependencies": {
     "@babel/preset-typescript": "8.1.8",

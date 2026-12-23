@@ -26,13 +26,13 @@ importers:
       '@babel/core':
         specifier: 8.1.8
         version: 8.1.8
-      '@patty/babel':
+      '@justive/patty-babel':
         specifier: workspace:*
         version: link:../packages/babel
-      '@patty/oxc':
+      '@justive/patty-oxc':
         specifier: workspace:*
         version: link:../packages/oxc
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../packages/types
       '@swc/core':
@@ -66,10 +66,10 @@ importers:
       '@babel/types':
         specifier: 8.1.8
         version: 8.1.8
-      '@patty/core':
+      '@justive/patty-core':
         specifier: workspace:*
         version: link:../core
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../types
     devDependencies:
@@ -85,16 +85,16 @@ importers:
 
   packages/conformance:
     dependencies:
-      '@patty/oxc':
+      '@justive/patty-oxc':
         specifier: workspace:*
         version: link:../oxc
-      '@patty/runtime':
+      '@justive/patty-runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../types
-      '@patty/unplugin':
+      '@justive/patty-unplugin':
         specifier: workspace:*
         version: link:../unplugin
       '@swc/core':
@@ -121,10 +121,10 @@ importers:
 
   packages/oxc:
     dependencies:
-      '@patty/core':
+      '@justive/patty-core':
         specifier: workspace:*
         version: link:../core
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../types
       '@typescript-eslint/scope-manager':
@@ -154,16 +154,16 @@ importers:
       '@babel/preset-typescript':
         specifier: 8.1.8
         version: 8.1.8(@babel/core@8.1.8)
-      '@patty/babel':
+      '@justive/patty-babel':
         specifier: workspace:*
         version: link:../babel
-      '@patty/oxc':
+      '@justive/patty-oxc':
         specifier: workspace:*
         version: link:../oxc
-      '@patty/runtime':
+      '@justive/patty-runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../types
       '@swc/core':
@@ -178,7 +178,7 @@ importers:
 
   packages/types:
     dependencies:
-      '@patty/core':
+      '@justive/patty-core':
         specifier: workspace:*
         version: link:../core
       typescript:
@@ -190,23 +190,23 @@ importers:
       '@babel/core':
         specifier: 8.1.8
         version: 8.1.8
-      '@patty/babel':
+      '@justive/patty-babel':
         specifier: workspace:*
         version: link:../babel
-      '@patty/core':
+      '@justive/patty-core':
         specifier: workspace:*
         version: link:../core
-      '@patty/oxc':
+      '@justive/patty-oxc':
         specifier: workspace:*
         version: link:../oxc
-      '@patty/types':
+      '@justive/patty-types':
         specifier: workspace:*
         version: link:../types
       unplugin:
         specifier: 3.8.0
         version: 3.8.0(esbuild@0.28.2)(rolldown@1.5.1)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2))
     devDependencies:
-      '@patty/runtime':
+      '@justive/patty-runtime':
         specifier: workspace:*
         version: link:../runtime
       esbuild:

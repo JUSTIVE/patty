@@ -1,5 +1,5 @@
 /**
- * @patty/oxc — oxc-parser 로 읽고 원본 텍스트에 바로 이어 붙이는 프런트엔드입니다.
+ * @justive/patty-oxc — oxc-parser 로 읽고 원본 텍스트에 바로 이어 붙이는 프런트엔드입니다.
  *
  * Babel 프런트엔드와 하는 일은 같습니다(사슬 인식 → MatchSite → 코어 → 출력). 다른 점은 출력 방식입니다.
  * AST 를 고치지 않고 원본 텍스트에 편집을 쌓습니다. 편집은 문자열로 바로 굳히지 않고
@@ -13,8 +13,8 @@ import { resolve } from 'node:path';
 import {
   type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
   PattyError, type Position, type Syn, type Terminal, type ValueKind, type Whole,
-} from '@patty/core';
-import type { TypeProvider } from '@patty/types';
+} from '@justive/patty-core';
+import type { TypeProvider } from '@justive/patty-types';
 
 export interface OxcTransformOptions {
   /** 타입 제공자입니다. 동적 패턴을 만났을 때만 씁니다. */
@@ -27,7 +27,7 @@ export interface OxcTransformResult {
   map?: ReturnType<MagicString['generateMap']>;
   compiled: number;
   ignored: Loc[];
-  /** @patty/runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
+  /** @justive/patty-runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
   runtime: Loc[];
 }
 
@@ -281,12 +281,12 @@ class OxcFile {
     return false;
   }
 
-  /** @patty/runtime 의 도우미 import 를 (처음 쓸 때) 파일 맨 앞에 더하고 지역 이름을 돌려줍니다. */
+  /** @justive/patty-runtime 의 도우미 import 를 (처음 쓸 때) 파일 맨 앞에 더하고 지역 이름을 돌려줍니다. */
   private runtimeName(name: string): string {
     const known = this.runtimeNames.get(name);
     if (known) return known;
     const local = this.fresh(name);
-    this.edit(0, 0, `import { ${name} as ${local} } from '@patty/runtime';\n`, 'before');
+    this.edit(0, 0, `import { ${name} as ${local} } from '@justive/patty-runtime';\n`, 'before');
     this.runtimeNames.set(name, local);
     return local;
   }

@@ -1,5 +1,5 @@
 /**
- * @patty/runtime — 빌드 때 모양을 알 수 없는 패턴(런타임 값)을 맞추는 도우미입니다.
+ * @justive/patty-runtime — 빌드 때 모양을 알 수 없는 패턴(런타임 값)을 맞추는 도우미입니다.
  * patty 는 이런 조각만 여기에 맡기고 나머지는 컴파일합니다.
  *
  * matchPattern·getSelectionKeys 는 ts-pattern 5.9.2 의 src/internals/helpers.ts 를 옮긴 것입니다.

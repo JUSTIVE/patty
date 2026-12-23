@@ -6,7 +6,7 @@ import presetTypescript from '@babel/preset-typescript';
 import modulesCommonjs from '@babel/plugin-transform-modules-commonjs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { createTypeProvider } from '@patty/types';
+import { createTypeProvider } from '@justive/patty-types';
 import patty, { type PattyFileReport } from '../src/index.ts';
 
 const require_ = createRequire(import.meta.url);

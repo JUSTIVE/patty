@@ -14,8 +14,8 @@ const runtimeDir = join(root, '..', 'packages', 'runtime', 'src', 'index.js');
 const tsPattern = dirname(require_.resolve('ts-pattern/package.json'));
 
 const cases: [string, string][] = [
-  ['@patty/runtime 전부', "export * from '@patty/runtime';"],
-  ['@patty/runtime matchPattern 만', "export { matchPattern } from '@patty/runtime';"],
+  ['@justive/patty-runtime 전부', "export * from '@justive/patty-runtime';"],
+  ['@justive/patty-runtime matchPattern 만', "export { matchPattern } from '@justive/patty-runtime';"],
   ['ts-pattern NonExhaustiveError 만', "export { NonExhaustiveError } from 'ts-pattern';"],
   ['ts-pattern 전부', "export * from 'ts-pattern';"],
 ];
@@ -24,7 +24,7 @@ for (const [label, entry] of cases) {
   const out = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'js' },
     bundle: true, minify: true, format: 'esm', write: false, logLevel: 'silent',
-    alias: { '@patty/runtime': runtimeDir, 'ts-pattern': tsPattern },
+    alias: { '@justive/patty-runtime': runtimeDir, 'ts-pattern': tsPattern },
   });
   const code = out.outputFiles[0]!.contents;
   rows.push({ label, minified: code.length, gzip: gzipSync(code, { level: 9 }).length });

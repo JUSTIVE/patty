@@ -6,9 +6,9 @@
  * run.ts 는 각 파일의 tsp 변형을 patty·patty-babel·patty-swc 변형으로 더해 잽니다.
  */
 import { transformSync } from '@babel/core';
-import patty from '@patty/babel';
-import { transform } from '@patty/oxc';
-import { createTypeProvider } from '@patty/types';
+import patty from '@justive/patty-babel';
+import { transform } from '@justive/patty-oxc';
+import { createTypeProvider } from '@justive/patty-types';
 import { transformSync as swcTransform } from '@swc/core';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

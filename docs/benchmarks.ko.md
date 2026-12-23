@@ -72,8 +72,8 @@ SWC 는 모든 파일을 Wasm 플러그인에 넘기므로, ts-pattern 을 쓰�
 
 | | 압축 | gzip |
 |---|---|---|
-| `@patty/runtime` 전부(런타임 패턴 조각이 있는 파일만 import) | 1.2 KB | 0.63 KB |
-| `@patty/runtime` 의 `matchPattern` 만 | 1.0 KB | 0.56 KB |
+| `@justive/patty-runtime` 전부(런타임 패턴 조각이 있는 파일만 import) | 1.2 KB | 0.63 KB |
+| `@justive/patty-runtime` 의 `matchPattern` 만 | 1.0 KB | 0.56 KB |
 | ts-pattern 의 `NonExhaustiveError` 만(`.exhaustive()` 가 import) | 4.0 KB | 1.46 KB |
 | ts-pattern 전부 | 7.8 KB | 2.62 KB |
 
@@ -82,7 +82,7 @@ SWC Wasm 플러그인은 1.7MB 입니다(빌드 때만 씀).
 ## 주의
 
 - 한 기계에서 잰 마이크로벤치마크입니다. 실제 코드는 여러 호출 자리가 섞여 인라인·타입 피드백이 달라집니다.
-- 시나리오는 리터럴과 `P.*` 패턴입니다. 모양을 실행 때만 아는 패턴은 그 조각만 `@patty/runtime` 으로 맞추며 그 부분은 ts-pattern 만큼 느립니다. 타입 검사기가 없는 SWC 플러그인은 모르는 동적 값도 실행 때 확인합니다.
+- 시나리오는 리터럴과 `P.*` 패턴입니다. 모양을 실행 때만 아는 패턴은 그 조각만 `@justive/patty-runtime` 으로 맞추며 그 부분은 ts-pattern 만큼 느립니다. 타입 검사기가 없는 SWC 플러그인은 모르는 동적 값도 실행 때 확인합니다.
 - `hand` 가 빠른 까닭은 대부분 ts-pattern 이 하는 검사를 버리기 때문입니다. patty 는 결과를 맞추려고 그 검사를 지킵니다.
 
 ## 다시 재기

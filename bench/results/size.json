@@ -1,12 +1,12 @@
 {
   "rows": [
     {
-      "label": "@patty/runtime 전부",
+      "label": "@justive/patty-runtime 전부",
       "minified": 1228,
       "gzip": 647
     },
     {
-      "label": "@patty/runtime matchPattern 만",
+      "label": "@justive/patty-runtime matchPattern 만",
       "minified": 1039,
       "gzip": 569
     },

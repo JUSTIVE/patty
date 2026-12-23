@@ -5,9 +5,9 @@
 import { transformSync } from '@babel/core';
 import modulesCommonjs from '@babel/plugin-transform-modules-commonjs';
 import presetTypescript from '@babel/preset-typescript';
-import patty from '@patty/babel';
-import { transform as oxcTransform } from '@patty/oxc';
-import { createTypeProvider } from '@patty/types';
+import patty from '@justive/patty-babel';
+import { transform as oxcTransform } from '@justive/patty-oxc';
+import { createTypeProvider } from '@justive/patty-types';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';

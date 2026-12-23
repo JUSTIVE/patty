@@ -2,8 +2,8 @@
  * 엄격 모드에서 풀지 못하는 match 를 찾아, 그 문장 앞에 `// patty-ignore` 를 붙입니다(그 곳만 런타임 ts-pattern).
  * 그래야 나머지 테스트로 의미가 같은지 잴 수 있습니다. 붙인 곳과 이유는 upstream/ignored.json 에 남깁니다.
  */
-import { transform } from '@patty/oxc';
-import { createTypeProvider } from '@patty/types';
+import { transform } from '@justive/patty-oxc';
+import { createTypeProvider } from '@justive/patty-types';
 import { parseSync } from 'oxc-parser';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

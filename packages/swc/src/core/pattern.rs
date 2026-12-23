@@ -35,7 +35,7 @@ pub enum Pat {
     Any,
     Lit(LitV),
     Value(Ref, Eq),
-    /// 빌드 때 모양을 모르는 패턴: @patty/runtime 의 matchPattern 으로 맞춥니다.
+    /// 빌드 때 모양을 모르는 패턴: @justive/patty-runtime 의 matchPattern 으로 맞춥니다.
     Runtime(Ref),
     /// 타입 정보가 없어 원시값인지 패턴인지 모르는 값: 원시값이면 Object.is, 아니면 런타임으로 맞춥니다(SWC).
     MaybePrim(Ref),

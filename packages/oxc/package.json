@@ -1,16 +1,51 @@
 {
-  "name": "@patty/oxc",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@justive/patty-oxc",
+  "version": "0.1.0",
+  "description": "oxc-parser frontend for patty, the ts-pattern compiler",
+  "keywords": [
+    "ts-pattern",
+    "pattern-matching",
+    "compiler"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/JUSTIVE/patty#readme",
+  "bugs": "https://github.com/JUSTIVE/patty/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JUSTIVE/patty.git",
+    "directory": "packages/oxc"
+  },
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "vitest run" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
   "dependencies": {
-    "@patty/core": "workspace:*",
-    "@patty/types": "workspace:*",
+    "@justive/patty-core": "workspace:*",
+    "@justive/patty-types": "workspace:*",
     "@typescript-eslint/scope-manager": "8.76.0",
     "magic-string": "1.5.1",
     "oxc-parser": "0.163.0"
   },
-  "devDependencies": { "ts-pattern": "5.9.2" }
+  "devDependencies": {
+    "ts-pattern": "5.9.2"
+  }
 }

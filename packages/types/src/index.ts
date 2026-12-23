@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import ts from 'typescript';
-import type { ValueKind } from '@patty/core';
+import type { ValueKind } from '@justive/patty-core';
 
 export interface TypeProvider {
   /** 프런트엔드가 파싱한 코드를 등록합니다. */

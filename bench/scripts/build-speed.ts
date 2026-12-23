@@ -4,9 +4,9 @@
  * (매개변수 값을 패턴으로 쓰는 match 를 덧붙여 첫 질의와 바뀐 파일 다시 검사를 잼).
  */
 import { transformSync } from '@babel/core';
-import patty from '@patty/babel';
-import { transform } from '@patty/oxc';
-import { createTypeProvider } from '@patty/types';
+import patty from '@justive/patty-babel';
+import { transform } from '@justive/patty-oxc';
+import { createTypeProvider } from '@justive/patty-types';
 import { transformSync as swcTransform } from '@swc/core';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

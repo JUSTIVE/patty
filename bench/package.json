@@ -16,10 +16,10 @@
   "dependencies": {
     "mitata": "1.0.34",
     "ts-pattern": "5.9.2",
-    "@patty/babel": "workspace:*",
+    "@justive/patty-babel": "workspace:*",
     "@babel/core": "8.1.8",
-    "@patty/oxc": "workspace:*",
-    "@patty/types": "workspace:*",
+    "@justive/patty-oxc": "workspace:*",
+    "@justive/patty-types": "workspace:*",
     "@swc/core": "1.16.31",
     "esbuild": "0.28.2"
   },

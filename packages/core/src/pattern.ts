@@ -30,7 +30,7 @@ export type Pat =
   | { t: 'any' }
   | { t: 'lit'; v: string | number | boolean | bigint | null | undefined }
   | { t: 'value'; ref: Ref; eq: '===' | 'Object.is' }
-  /** 빌드 때 모양을 알 수 없는 패턴(런타임 값). @patty/runtime 의 matchPattern 으로 맞춥니다. */
+  /** 빌드 때 모양을 알 수 없는 패턴(런타임 값). @justive/patty-runtime 의 matchPattern 으로 맞춥니다. */
   | { t: 'runtime'; ref: Ref }
   /** ref 가 undefined 면 늘 맞고, 아니면 p 를 맞춥니다(P.select 의 하위 패턴 자리에 런타임 값이 올 때). */
   | { t: 'ifDefined'; ref: Ref; p: Pat }

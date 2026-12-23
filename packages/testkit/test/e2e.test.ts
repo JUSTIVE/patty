@@ -210,13 +210,13 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       export const f = (x: any) => match(x).with(Kind.A, () => 'A').with(Kind.B, () => 'B').with(Num.Zero, () => 'zero').with(Num.One, () => 'one').otherwise(() => '-');
     `);
 
-    it('모양을 모르는 동적 패턴은 그 조각만 @patty/runtime 으로 맞춥니다', () => {
+    it('모양을 모르는 동적 패턴은 그 조각만 @justive/patty-runtime 으로 맞춥니다', () => {
       const src = `
         import { match, P } from 'ts-pattern';
         export const f = (x: any, pat: object) => match(x).with({ a: pat, b: P.select() }, (b) => ['hit', b]).otherwise(() => 0);
       `;
       const code = compile(frontend, src);
-      expect(code).toMatch(/@patty\/runtime/);
+      expect(code).toMatch(/@justive\/patty-runtime/);
       const ours = load(code).f;
       const ref = load(compile('none', src)).f;
       const pats = [{ k: 1 }, { k: P_select() }, 1, null];
@@ -234,7 +234,7 @@ describe.each(FRONTENDS)('%s', (frontend) => {
       `;
       const code = compile(frontend, src);
       // SWC 는 hygiene 이 바인딩을 지켜 가려져도 안전하게 펼칩니다(그래서 런타임 조각이 필요 없음).
-      if (frontend !== 'swc') expect(code).toMatch(/@patty\/runtime/);
+      if (frontend !== 'swc') expect(code).toMatch(/@justive\/patty-runtime/);
       for (const x of [1, 5, 'a']) expect(load(code).f(x, 100)).toBe(load(compile('none', src)).f(x, 100));
     });
 

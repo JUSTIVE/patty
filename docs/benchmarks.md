@@ -72,8 +72,8 @@ Code that ends up in your bundle, bundled with esbuild (minified, tree-shaken) a
 
 | | Minified | gzip |
 |---|---|---|
-| `@patty/runtime`, everything (only files with runtime pattern fragments import it) | 1.2 KB | 0.63 KB |
-| `@patty/runtime`, `matchPattern` only | 1.0 KB | 0.56 KB |
+| `@justive/patty-runtime`, everything (only files with runtime pattern fragments import it) | 1.2 KB | 0.63 KB |
+| `@justive/patty-runtime`, `matchPattern` only | 1.0 KB | 0.56 KB |
 | ts-pattern, `NonExhaustiveError` only (imported by `.exhaustive()`) | 4.0 KB | 1.46 KB |
 | ts-pattern, everything | 7.8 KB | 2.62 KB |
 
@@ -82,7 +82,7 @@ The SWC Wasm plugin is 1.7 MB (a build-time dependency only).
 ## Caveats
 
 - These are microbenchmarks on one machine. Real code mixes many call sites, which changes inlining and type feedback.
-- The scenarios use literal and `P.*` patterns. Patterns whose shape is only known at run time go through `@patty/runtime` and are as slow as ts-pattern for that fragment; the SWC plugin, which has no type checker, also checks unknown dynamic values at run time.
+- The scenarios use literal and `P.*` patterns. Patterns whose shape is only known at run time go through `@justive/patty-runtime` and are as slow as ts-pattern for that fragment; the SWC plugin, which has no type checker, also checks unknown dynamic values at run time.
 - `hand` is faster mostly because it skips checks that ts-pattern makes; patty keeps them so results match.
 
 ## Reproduce

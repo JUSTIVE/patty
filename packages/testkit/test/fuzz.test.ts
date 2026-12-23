@@ -62,7 +62,7 @@ const pattern: fc.Arbitrary<string> = fc.letrec<{ p: string }>((tie) => ({
     tie('p').map((a) => `P.not(${a})`),
     tie('p').map((a) => `P.optional(${a})`),
     tie('p').map((a) => `P.shape(${a})`),
-    // 런타임 값 패턴: 모듈의 let 변수(타입 any)에 담아 쓰므로 patty 가 그 조각을 @patty/runtime 으로 맞춥니다.
+    // 런타임 값 패턴: 모듈의 let 변수(타입 any)에 담아 쓰므로 patty 가 그 조각을 @justive/patty-runtime 으로 맞춥니다.
     tie('p').map((a) => `RT<${a}>RT`),
     tie('p').map((a) => `P.array(${a})`),
     fc.constant('P.array()'),

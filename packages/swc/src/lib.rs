@@ -5,7 +5,7 @@
 //!   따로 만든 ctxt, 생성 코드의 전역 참조(Object 등)는 unresolved ctxt, 원본 조각은 원래 ctxt 를 지켜
 //!   서로 가리거나 붙잡지 않습니다. 핸들러 매개변수도 자리 표시로 넘겨 원래 ctxt 를 지킵니다.
 //! - Wasm 안에는 TypeScript 타입 검사기가 없습니다. 같은 파일의 리터럴 const·enum 만 값 종류를 알고,
-//!   나머지 동적 값은 실행 때 원시값인지 보고(Object.is) 아니면 @patty/runtime 으로 맞춥니다.
+//!   나머지 동적 값은 실행 때 원시값인지 보고(Object.is) 아니면 @justive/patty-runtime 으로 맞춥니다.
 
 pub mod core;
 
@@ -1076,7 +1076,7 @@ impl Patty {
             extra.push(import_decl("ts-pattern", vec![("NonExhaustiveError".into(), local)]));
         }
         if !self.runtime_idents.is_empty() {
-            extra.push(import_decl("@patty/runtime", self.runtime_idents.clone()));
+            extra.push(import_decl("@justive/patty-runtime", self.runtime_idents.clone()));
         }
         // 지정자가 모두 빠진 ts-pattern import 는 지웁니다(부수 효과 없음).
         m.body.retain(|item| !matches!(item, ModuleItem::ModuleDecl(ModuleDecl::Import(d)) if &*d.src.value.to_string_lossy() == "ts-pattern" && d.specifiers.is_empty() && !d.type_only));

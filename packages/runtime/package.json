@@ -1,9 +1,32 @@
 {
-  "name": "@patty/runtime",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@justive/patty-runtime",
+  "version": "0.1.0",
+  "description": "Runtime helper imported by code that patty compiles from ts-pattern",
+  "keywords": [
+    "ts-pattern",
+    "pattern-matching",
+    "compiler"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/JUSTIVE/patty#readme",
+  "bugs": "https://github.com/JUSTIVE/patty/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JUSTIVE/patty.git",
+    "directory": "packages/runtime"
+  },
   "type": "module",
   "sideEffects": false,
-  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
-  "license": "MIT"
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

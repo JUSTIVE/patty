@@ -26,7 +26,7 @@ export interface CompileOptions {
    */
   renameParam?(fnHole: HoleId, name: string): string;
   /**
-   * @patty/runtime 의 도우미를 가리키는 식별자를 돌려줍니다(프런트엔드가 import 를 더함).
+   * @justive/patty-runtime 의 도우미를 가리키는 식별자를 돌려줍니다(프런트엔드가 import 를 더함).
    * 없으면 런타임 값 패턴은 빌드 에러(PATTY002)입니다.
    */
   runtime?(name: 'matchPattern' | 'getSelectionKeys' | 'isOptional'): string;
@@ -911,7 +911,7 @@ class Gen {
     return and([`(${obj} = {}, true)`, body(objSink(obj, () => this.helper('merge'))), commitObj(sink, obj, keys)]);
   }
 
-  /** 런타임 값 패턴을 @patty/runtime 의 matchPattern 으로 맞춥니다. 고른 값은 키가 실행 때 정해집니다. */
+  /** 런타임 값 패턴을 @justive/patty-runtime 의 matchPattern 으로 맞춥니다. 고른 값은 키가 실행 때 정해집니다. */
   private runtimeMatch(ref: Ref, v: V, sink: Sink): string {
     if (!this.opts.runtime) {
       throw new PattyError('PATTY002', `빌드 때 모양을 알 수 없는 패턴입니다(타입: ${ref.facts.valueKind ?? 'unknown'}).`, ref.facts.loc ?? this.site.loc);

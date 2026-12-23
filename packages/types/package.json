@@ -1,9 +1,45 @@
 {
-  "name": "@patty/types",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@justive/patty-types",
+  "version": "0.1.0",
+  "description": "Type provider for patty: classifies dynamic ts-pattern patterns with the TypeScript type checker",
+  "keywords": [
+    "ts-pattern",
+    "pattern-matching",
+    "compiler"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/JUSTIVE/patty#readme",
+  "bugs": "https://github.com/JUSTIVE/patty/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JUSTIVE/patty.git",
+    "directory": "packages/types"
+  },
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "vitest run" },
-  "dependencies": { "@patty/core": "workspace:*", "typescript": "^5.9.0" }
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@justive/patty-core": "workspace:*",
+    "typescript": "^5.9.0"
+  }
 }

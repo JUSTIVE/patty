@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import patty from '@patty/unplugin/vite';
+import patty from '@justive/patty-unplugin/vite';
 
 /** patty 로 컴파일한 뒤 같은 테스트를 돌립니다. FRONTEND=babel 이면 Babel 프런트엔드를 씁니다. */
 export default defineConfig({

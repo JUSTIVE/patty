@@ -1,5 +1,5 @@
 /**
- * @patty/babel — ts-pattern 의 match 사슬을 컴파일하는 Babel 플러그인입니다.
+ * @justive/patty-babel — ts-pattern 의 match 사슬을 컴파일하는 Babel 플러그인입니다.
  *
  * 하는 일은 인식과 출력뿐입니다.
  * 1. ts-pattern import 를 추적해 `match(x).with(...)...exhaustive()` 사슬을 찾습니다.
@@ -17,8 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import {
   type Arm, compileIsMatching, compileMatch, formatDiagnostic, type FnFacts, type HoleFacts, type Loc, type MatchSite, type Param,
   PattyError, type Position, type Syn, type Terminal, type ValueKind, type Whole,
-} from '@patty/core';
-import { createTypeProvider, type TypeProvider } from '@patty/types';
+} from '@justive/patty-core';
+import { createTypeProvider, type TypeProvider } from '@justive/patty-types';
 
 export interface PattyBabelOptions {
   /** tsconfig.json 경로입니다. 없으면 파일 위치에서 위로 찾습니다. */
@@ -31,7 +31,7 @@ export interface PattyBabelOptions {
 export interface PattyFileReport {
   compiled: number;
   ignored: Loc[];
-  /** @patty/runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
+  /** @justive/patty-runtime 으로 맞추는 런타임 값 패턴의 위치입니다. */
   runtime: Loc[];
 }
 
@@ -805,12 +805,12 @@ function fillStatements(stmts: t.Statement[], ctx: Ctx): t.Statement[] {
   return (fill(t.blockStatement(stmts), ctx) as t.BlockStatement).body;
 }
 
-/** @patty/runtime 의 도우미 import 를 (처음 쓸 때) 더하고 지역 이름을 돌려줍니다. */
+/** @justive/patty-runtime 의 도우미 import 를 (처음 쓸 때) 더하고 지역 이름을 돌려줍니다. */
 function runtimeName(ctx: Ctx, name: string): string {
   const known = ctx.runtimeNames.get(name);
   if (known) return known;
   const local = ctx.program.scope.generateUid(name);
-  ctx.program.unshiftContainer('body', t.importDeclaration([t.importSpecifier(t.identifier(local), t.identifier(name))], t.stringLiteral('@patty/runtime')));
+  ctx.program.unshiftContainer('body', t.importDeclaration([t.importSpecifier(t.identifier(local), t.identifier(name))], t.stringLiteral('@justive/patty-runtime')));
   ctx.runtimeNames.set(name, local);
   return local;
 }

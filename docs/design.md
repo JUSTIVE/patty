@@ -62,20 +62,20 @@ V8(Node)·JavaScriptCore(Bun)에서 출력 전략 변형(IIFE 감싸기, 판별 
 
 ```
               ┌──────────── 프런트엔드 플러그인 ────────────┐
- 소스 ──파싱──▶│ @patty/babel   @patty/oxc   @patty/swc(후순위) │
+ 소스 ──파싱──▶│ @justive/patty-babel   @justive/patty-oxc   @patty/swc(후순위) │
               │  1. ts-pattern import 추적                    │
               │  2. match 사슬 인식 → MatchSite (코어 IR)      │
               │  3. 코어 출력의 구멍(hole)에 원본 소스 조각 채움 │
               └───────────────────┬───────────────────────────┘
-                                  ▼        ┌──── @patty/types ────┐
+                                  ▼        ┌──── @justive/patty-types ────┐
                                   │◀───────│ TS 타입 검사기로      │
                                   │ 타입 사실│ (파일, 위치) → 사실   │
                                   ▼        └──────────────────────┘
-              ┌──────────────── @patty/core ─────────────────┐
+              ┌──────────────── @justive/patty-core ─────────────────┐
               │ 패턴 정규화 → 의미 IR → 최적화 → 출력 전략 선택 │
               │ → Emit IR(구멍 있는 JS 문·식) + 진단            │
               └───────────────────────────────────────────────┘
- 번들러 연결: @patty/unplugin (Vite·Rollup·esbuild·webpack·Rspack) — 기본 프런트엔드는 oxc
+ 번들러 연결: @justive/patty-unplugin (Vite·Rollup·esbuild·webpack·Rspack) — 기본 프런트엔드는 oxc
  그 밖에: @patty/cli, @patty/testkit(ts-pattern 과의 차등 테스트)
 ```
 
@@ -90,7 +90,7 @@ V8(Node)·JavaScriptCore(Bun)에서 출력 전략 변형(IIFE 감싸기, 판별 
   - 핸들러: 원본 조각 + 사실(화살표 함수인지, 매개변수 모양, 식 본문인지, `return` 위치, 순수한지).
 - `terminal`: `exhaustive(handler?)` / `otherwise(handler)` / `run()`.
 
-**타입 사실**은 `@patty/types` 가 줍니다. 프런트엔드가 원본 조각의 (파일, 위치)를 넘기면 TypeScript 타입 검사기로 답합니다. 파서와 상관없이 위치로만 묻기 때문에 Babel·oxc·[SWC](https://github.com/swc-project/swc) 가 같은 제공자를 씁니다.
+**타입 사실**은 `@justive/patty-types` 가 줍니다. 프런트엔드가 원본 조각의 (파일, 위치)를 넘기면 TypeScript 타입 검사기로 답합니다. 파서와 상관없이 위치로만 묻기 때문에 Babel·oxc·[SWC](https://github.com/swc-project/swc) 가 같은 제공자를 씁니다.
 코어가 묻는 사실:
 
 - 동적 패턴 값(`expr`)이 원시값 리터럴 타입인지(→ `Object.is($, expr)` 로 풀 수 있음), 객체 패턴 타입인지(→ 정의를 따라가 펼침).
@@ -131,14 +131,14 @@ V8(Node)·JavaScriptCore(Bun)에서 출력 전략 변형(IIFE 감싸기, 판별 
 SWC 플러그인은 Rust 로 만든 Wasm 만 돌릴 수 있어 코어를 Rust 로 옮겼습니다(`packages/swc/src/core`, 같은 알고리즘·같은 문자열 출력).
 두 코어가 어긋나지 않는지는 같은 종단 시험·퍼징·ts-pattern 테스트로 함께 확인합니다.
 
-- 타입 정보 없음: Wasm 안에 TypeScript 검사기가 없습니다. 같은 파일의 리터럴 `const`·`enum` 멤버만 값 종류를 알고, 나머지 동적 값은 실행 때 원시값인지 봐서(`Object.is`) 아니면 `@patty/runtime` 으로 맞춥니다. `.with(p, x, h)` 의 `x` 가 가드인지 패턴인지 모르면 ts-pattern 처럼 실행 때 `typeof x === 'function'` 으로 가립니다.
+- 타입 정보 없음: Wasm 안에 TypeScript 검사기가 없습니다. 같은 파일의 리터럴 `const`·`enum` 멤버만 값 종류를 알고, 나머지 동적 값은 실행 때 원시값인지 봐서(`Object.is`) 아니면 `@justive/patty-runtime` 으로 맞춥니다. `.with(p, x, h)` 의 `x` 가 가드인지 패턴인지 모르면 ts-pattern 처럼 실행 때 `typeof x === 'function'` 으로 가립니다.
 - 식별자 문맥: SWC 는 식별자를 이름과 문맥(ctxt)으로 구별하고 끝에 hygiene 이 충돌을 풉니다. 생성 임시 변수는 따로 만든 문맥, 생성 코드의 전역 참조는 unresolved 문맥, 원본 조각·핸들러 매개변수는 원래 문맥을 지킵니다. 그래서 const 패턴을 변수가 가려진 자리로 옮겨도 안전합니다(Babel·oxc 는 그런 자리에서 펼치지 않음).
 - 버전: `@swc/core` 1.16.31 과 같은 커밋의 `swc_core` 87.0.1 로 빌드합니다. SWC Wasm 플러그인은 하위 호환이 없어 다른 호스트 버전에서는 읽지 못할 수 있습니다.
 
 ### 2-4. 런타임 의존
 
 컴파일된 코드는 `.exhaustive()` 실패 때 ts-pattern 의 `NonExhaustiveError` 를 던집니다. `instanceof` 를 쓰는 기존 코드가 깨지지 않게 하려는 것입니다.
-그래서 컴파일 뒤에도 `import { NonExhaustiveError } from 'ts-pattern'` 하나가 남습니다. ts-pattern 이 트리 셰이킹이 잘 안 돼 이것만으로 약 1.5KB(gzip, esbuild 압축 기준)가 들어갑니다(Q9). 비교: `@patty/runtime` 전부 0.65KB, ts-pattern 전부 2.7KB. 모든 `match` 를 풀면 나머지 import 는 지웁니다.
+그래서 컴파일 뒤에도 `import { NonExhaustiveError } from 'ts-pattern'` 하나가 남습니다. ts-pattern 이 트리 셰이킹이 잘 안 돼 이것만으로 약 1.5KB(gzip, esbuild 압축 기준)가 들어갑니다(Q9). 비교: `@justive/patty-runtime` 전부 0.65KB, ts-pattern 전부 2.7KB. 모든 `match` 를 풀면 나머지 import 는 지웁니다.
 
 ---
 
@@ -194,7 +194,7 @@ ts-pattern 은 `P.union` 이나 여러 패턴 `with` 에서 **실패한 대안�
 - 패턴 인자가 리터럴·객체(심볼 계산 키 포함)·튜플(가변 길이 포함)·`P.*`(`P.set`·`P.map`·`P.record` 포함) 조합인 경우 전부. `P` 의 별칭 `Pattern` 도.
 - 같은 모듈의 `const` 에 묶인 패턴 → 정의를 펼침. 안에 함수가 있으면, 함수 밖 변수가 쓰는 자리에서도 같은 바인딩이고 나머지 조각이 다시 대입되지 않는 변수일 때만 펼침(정의 자리는 건드리지 않고 복사).
 - 동적 값이지만 원시값이 확실한 경우(TS `enum`·`as const` 멤버 등) → `Object.is($, expr)`.
-- 모양을 모르는 동적 값(사용자 `[P.matcher]`, 패턴을 돌려주는 함수, 객체·any 타입) → 그 조각만 `@patty/runtime` (Q8).
+- 모양을 모르는 동적 값(사용자 `[P.matcher]`, 패턴을 돌려주는 함수, 객체·any 타입) → 그 조각만 `@justive/patty-runtime` (Q8).
 - `P.when(fn)`·`P.instanceOf(C)`·가드의 함수·생성자 식 → 원본 조각을 그대로 호출.
 - 사슬이 한 식 안에 있는 경우, 그리고 종결 메서드 없이 값을 버리는 문장으로 끝난 사슬.
 - `isMatching(p)`·`isMatching(p, v)`.
@@ -241,9 +241,9 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 | 단계 | 내용 | 끝 기준 |
 |---|---|---|
 | M0 (지금) | 벤치·설계 | 이 문서 + `bench/` |
-| M1 (끝남) | 코어: 정규화·의미 IR·`stmt` 출력, Babel 프런트엔드, `@patty/types`(타입 사실 제공자), 핵심 패턴(리터럴, 객체·튜플, P._/string/number/boolean/bigint/symbol/nullish/nonNullable, 문자열·숫자·bigint 가드 사슬, union/intersection/not/when/optional/shape/instanceOf/select, `P.array`), `patty-ignore` | 차등 테스트·퍼징 통과, `bench` 의 `stmt` 이상 |
-| M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@patty/unplugin`([Vite](https://github.com/vitejs/vite)·[Rollup](https://github.com/rollup/rollup)·[esbuild](https://github.com/evanw/esbuild)·[webpack](https://github.com/webpack/webpack)·[Rspack](https://github.com/web-infra-dev/rspack)), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
-| M3 (끝남) | `P.set`·`P.map`·`P.record`, 가변 튜플, `isMatching`, `Pattern` 별칭, 종결 없는 문장 사슬, 심볼 키, 함수가 든 const 패턴, 런타임 값 패턴(`@patty/runtime`) | ts-pattern 테스트 스위트 446/446(두 프런트엔드) |
+| M1 (끝남) | 코어: 정규화·의미 IR·`stmt` 출력, Babel 프런트엔드, `@justive/patty-types`(타입 사실 제공자), 핵심 패턴(리터럴, 객체·튜플, P._/string/number/boolean/bigint/symbol/nullish/nonNullable, 문자열·숫자·bigint 가드 사슬, union/intersection/not/when/optional/shape/instanceOf/select, `P.array`), `patty-ignore` | 차등 테스트·퍼징 통과, `bench` 의 `stmt` 이상 |
+| M2 (끝남) | `P.array` 루프 도우미, 식 자리 `ternary` 출력, oxc 프런트엔드, `@justive/patty-unplugin`([Vite](https://github.com/vitejs/vite)·[Rollup](https://github.com/rollup/rollup)·[esbuild](https://github.com/evanw/esbuild)·[webpack](https://github.com/webpack/webpack)·[Rspack](https://github.com/web-infra-dev/rspack)), 빌드 끝 요약. (`in` 제거·튜플 스칼라 치환·공통 접두 묶기는 M1 에서 함) | 모든 시나리오 `tree` ±6%, 두 프런트엔드 퍼징 통과, Vite·esbuild 실제 빌드 비교 통과 |
+| M3 (끝남) | `P.set`·`P.map`·`P.record`, 가변 튜플, `isMatching`, `Pattern` 별칭, 종결 없는 문장 사슬, 심볼 키, 함수가 든 const 패턴, 런타임 값 패턴(`@justive/patty-runtime`) | ts-pattern 테스트 스위트 446/446(두 프런트엔드) |
 | M4 (진행 중) | SWC 프런트엔드(끝남: 코어를 Rust 로 옮긴 Wasm 플러그인, ts-pattern 테스트 446/446), npm 배포 준비. 외부 저장소 코퍼스 측정은 하지 않기로 함 | 세 프런트엔드 적합성·퍼징 통과 |
 
 ---
@@ -256,11 +256,11 @@ patty: 1284개 match 컴파일, 3개 건너뜀(patty-ignore)
 |---|---|---|
 | Q1 | 속성 읽기·`in` 검사 | 한 번만 읽고 `in` 을 생략하는 쪽을 기본으로. 반대 동작 옵션은 두지 않음 |
 | Q2 | 선택 누출(3-3) | ts-pattern 과 똑같이 재현. 옵션은 두지 않음 |
-| Q3 | 타입 정보 | 항상 사용. M1 부터 `@patty/types` 로 코어에 타입 사실을 넘김 |
+| Q3 | 타입 정보 | 항상 사용. M1 부터 `@justive/patty-types` 로 코어에 타입 사실을 넘김 |
 | Q6 | 탈출구 | `// patty-ignore` 주석(match 하나 단위). 빌드 끝에 개수·위치 출력, 빌드는 성공 |
 | Q4 | 기본 프런트엔드 | [unplugin](https://github.com/unjs/unplugin) 기본은 oxc, 옵션으로 Babel |
 | Q7 | 타입으로 객체 검사 생략 | 하지 않음. 타입이 틀린 코드(`as` 캐스트 등)에서도 결과가 ts-pattern 과 같아야 함 |
-| Q8 | 런타임 값 패턴(사용자 matcher, 패턴을 돌려주는 함수, 객체·any 타입 변수) | 그 조각만 `@patty/runtime`(ts-pattern 의 matchPattern 이식)으로 맞추고 나머지는 컴파일. 빌드 끝 요약에 개수·위치 |
+| Q8 | 런타임 값 패턴(사용자 matcher, 패턴을 돌려주는 함수, 객체·any 타입 변수) | 그 조각만 `@justive/patty-runtime`(ts-pattern 의 matchPattern 이식)으로 맞추고 나머지는 컴파일. 빌드 끝 요약에 개수·위치 |
 | Q9 | `.exhaustive()` 실패 때 던질 오류 클래스 | ts-pattern 의 `NonExhaustiveError` 그대로(`instanceof` 호환). 이것만으로 약 1.5KB(gzip)가 번들에 들어가지만 의미 일치를 우선 |
 | Q10 | 엔진별 출력 경로 | V8·JSC 만 재고, 고르는 법은 실행 때 분기로 정함. 측정해 보니 엔진마다 다른 출력이 필요한 곳이 없어 분기는 넣지 않고 이기는 전략(판별 switch 등)을 모든 출력에 넣음 |
 

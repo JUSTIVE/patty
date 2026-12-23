@@ -3,3 +3,5 @@ node_modules
 bench/src/scenarios/*.patty*.ts
 packages/conformance/upstream/
 .swc/
+dist/
+.omc/

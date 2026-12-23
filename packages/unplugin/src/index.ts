@@ -1,15 +1,15 @@
 /**
- * @patty/unplugin — Vite·Rollup·Rolldown·esbuild·webpack·Rspack 에 patty 를 붙입니다.
+ * @justive/patty-unplugin — Vite·Rollup·Rolldown·esbuild·webpack·Rspack 에 patty 를 붙입니다.
  *
  * TypeScript 타입 표기를 지우기 전에 돌아야 하므로 enforce: 'pre' 입니다.
  * 기본 프런트엔드는 oxc 이고, `frontend: 'babel'` 로 Babel 을 고를 수 있습니다.
  * 빌드가 끝나면 컴파일한 match 수와 `// patty-ignore` 로 건너뛴 위치를 한 번 출력합니다.
  */
 import { transformSync } from '@babel/core';
-import pattyBabel, { type PattyFileReport } from '@patty/babel';
-import type { Loc } from '@patty/core';
-import { transform as oxcTransform } from '@patty/oxc';
-import { createTypeProvider, type TypeProvider } from '@patty/types';
+import pattyBabel, { type PattyFileReport } from '@justive/patty-babel';
+import type { Loc } from '@justive/patty-core';
+import { transform as oxcTransform } from '@justive/patty-oxc';
+import { createTypeProvider, type TypeProvider } from '@justive/patty-types';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createUnplugin } from 'unplugin';
@@ -80,7 +80,7 @@ export const unpluginPatty = createUnplugin((options: PattyOptions = {}) => {
     buildEnd() {
       if (options.quiet || (compiled === 0 && ignored.length === 0)) return;
       const parts = [`match ${compiled}개 컴파일`];
-      if (runtime.length) parts.push(`런타임 패턴 ${runtime.length}곳(@patty/runtime)`);
+      if (runtime.length) parts.push(`런타임 패턴 ${runtime.length}곳(@justive/patty-runtime)`);
       if (ignored.length) parts.push(`${ignored.length}개 건너뜀(patty-ignore)`);
       log(`patty: ${parts.join(', ')}`);
       for (const l of runtime) log(`  런타임 ${l.file}:${l.line}:${l.column}`);

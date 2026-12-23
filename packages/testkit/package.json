@@ -10,12 +10,12 @@
     "@babel/core": "8.1.8",
     "@babel/plugin-transform-modules-commonjs": "8.1.5",
     "@babel/preset-typescript": "8.1.8",
-    "@patty/babel": "workspace:*",
-    "@patty/types": "workspace:*",
+    "@justive/patty-babel": "workspace:*",
+    "@justive/patty-types": "workspace:*",
     "fast-check": "5.0.1",
     "ts-pattern": "5.9.2",
-    "@patty/oxc": "workspace:*",
-    "@patty/runtime": "workspace:*",
+    "@justive/patty-oxc": "workspace:*",
+    "@justive/patty-runtime": "workspace:*",
     "@swc/core": "1.16.31"
   },
   "exports": {
